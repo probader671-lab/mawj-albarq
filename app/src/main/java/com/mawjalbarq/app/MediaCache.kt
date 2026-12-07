@@ -50,6 +50,7 @@ private data class PrefetchRecord(
     val resolvedUrl: String,
     val cachedBytes: Long,
     val hlsWarmed: Boolean,
+    val tailWarmed: Boolean = false,
     val updatedAtMs: Long
 )
 
@@ -65,6 +66,7 @@ object MediaCache {
     private const val LOOKAHEAD_MP4_BYTES = 1L * 1024 * 1024
     private const val IMMEDIATE_HLS_SEGMENTS = 2
     private const val LOOKAHEAD_HLS_SEGMENTS = 1
+    private const val MP4_TAIL_BYTES = 256L * 1024
     private const val HLS_SEGMENT_MAX_BYTES = 2L * 1024 * 1024
     private const val RECORD_TTL_MS = 24L * 60 * 60 * 1000
     private const val MAX_STORED_RECORDS = 160
@@ -211,11 +213,29 @@ object MediaCache {
 
         val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true)
         if (isAlreadyWarmed(diskCache, video.id, resolvedUrl, isHls, mp4TargetBytes)) {
+            // Head is warm; an older warm may still miss the MP4 tail (moov atom), so top it up once.
+            if (!isHls && !isTailWarmed(video.id, resolvedUrl)) {
+                val tail = warmMp4Tail(dataSourceFactory, resolvedUrl)
+                if (tail > 0L) {
+                    recordWarmup(
+                        ctx = ctx,
+                        record = PrefetchRecord(
+                            videoId = video.id,
+                            resolvedUrl = resolvedUrl,
+                            cachedBytes = mp4TargetBytes,
+                            hlsWarmed = false,
+                            tailWarmed = true,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
             return
         }
 
         var warmedBytes = 0L
         var hlsSuccess = false
+        var tailSuccess = false
 
         if (isHls) {
             val (hlsBytes, ok) = warmHlsStream(
@@ -233,6 +253,9 @@ object MediaCache {
                 captureBytes = false
             )
             warmedBytes = bytes
+            // The moov atom of on-device-muxed MP4s sits at the END of the file, so the player's first
+            // read is a range request to the tail. Warm it too, or even a fully head-warmed clip stalls.
+            tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
         }
 
         if (warmedBytes > 0L) {
@@ -243,10 +266,72 @@ object MediaCache {
                     resolvedUrl = resolvedUrl,
                     cachedBytes = warmedBytes,
                     hlsWarmed = hlsSuccess,
+                    tailWarmed = tailSuccess,
                     updatedAtMs = System.currentTimeMillis()
                 )
             )
         }
+    }
+
+    /**
+     * Cache the last [MP4_TAIL_BYTES] of an MP4 so the moov atom lookup during player prepare() hits
+     * SimpleCache instead of the network. Files smaller than the tail window are already fully cached
+     * by the head warm.
+     */
+    private suspend fun warmMp4Tail(
+        dataSourceFactory: CacheDataSource.Factory,
+        url: String
+    ): Long {
+        val length = headContentLength(url)
+        if (length <= 0L || length <= MP4_TAIL_BYTES) return 0L
+        val tailPos = length - MP4_TAIL_BYTES
+        var src: DataSource? = null
+        return try {
+            src = dataSourceFactory.createDataSource()
+            src.open(
+                DataSpec.Builder()
+                    .setUri(Uri.parse(url))
+                    .setPosition(tailPos)
+                    .setLength(MP4_TAIL_BYTES)
+                    .build()
+            )
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (total < MP4_TAIL_BYTES) {
+                coroutineContext.ensureActive()
+                val r = src.read(buf, 0, minOf(buf.size.toLong(), MP4_TAIL_BYTES - total).toInt())
+                if (r < 0) break
+                total += r
+            }
+            total
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            0L
+        } finally {
+            runCatching { src?.close() }
+        }
+    }
+
+    private suspend fun headContentLength(url: String): Long = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            try {
+                if (conn.responseCode in 200..299) conn.getHeaderFieldLong("Content-Length", -1L) else -1L
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(-1L)
+    }
+
+    private suspend fun isTailWarmed(videoId: String, resolvedUrl: String): Boolean {
+        val now = System.currentTimeMillis()
+        val rec = stateMutex.withLock { records[videoId] }
+        return rec != null && rec.resolvedUrl == resolvedUrl && rec.tailWarmed && (now - rec.updatedAtMs) < RECORD_TTL_MS
     }
 
     private suspend fun warmHlsStream(
@@ -441,6 +526,7 @@ object MediaCache {
                                 resolvedUrl = url,
                                 cachedBytes = o.optLong("bytes", 0L),
                                 hlsWarmed = o.optBoolean("hls", false),
+                                tailWarmed = o.optBoolean("tail", false),
                                 updatedAtMs = ts
                             )
                         }
@@ -467,6 +553,7 @@ object MediaCache {
                         put("url", r.resolvedUrl)
                         put("bytes", r.cachedBytes)
                         put("hls", r.hlsWarmed)
+                        put("tail", r.tailWarmed)
                         put("ts", r.updatedAtMs)
                     }
                 )
