@@ -47,6 +47,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -257,10 +258,31 @@ fun HomeScreen(
     var reportFor by remember { mutableStateOf<Video?>(null) }
     var creatorId by remember { mutableStateOf<String?>(null) }
 
+    // Silent pull-to-refresh: dragging down past the top edge refreshes Home with no spinner
+    // and no message. A second pull within 10 seconds is silently ignored.
+    var pullAcc by remember { mutableStateOf(0f) }
+    var lastPullRefresh by remember { mutableLongStateOf(0L) }
+    val pullThreshold = with(LocalDensity.current) { 110.dp.toPx() }
     val conn = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (available.y < -12f) Ui.barVisible = false else if (available.y > 12f) Ui.barVisible = true
+                if (available.y < 0f) pullAcc = 0f
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f) {
+                    pullAcc += available.y
+                    if (pullAcc > pullThreshold) {
+                        pullAcc = 0f
+                        val now = System.currentTimeMillis()
+                        if (now - lastPullRefresh >= 10_000L && !Feed.loading) {
+                            lastPullRefresh = now
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            scope.launch { Feed.load() }
+                        }
+                    }
+                }
                 return Offset.Zero
             }
         }
@@ -329,36 +351,9 @@ fun HomeScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box(
-                    Modifier
-                        .sizeIn(minWidth = 42.dp, minHeight = 48.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = !Feed.loading) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scope.launch { Feed.load() }
-                        }
-                        .testTag("home_refresh_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(WatchPillBg)
-                            .border(1.dp, WatchCardBorder, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (Feed.loading) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.primary)
-                        } else {
-                            Icon(Icons.Filled.Refresh, "تحديث", tint = WatchTextMain, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                }
                 BadgedBox(badge = { if (Notifs.unread > 0) Badge { Text(Notifs.unread.toString()) } }) {
                     RoundBtn(Icons.Filled.Notifications, "الإشعارات", 34, WatchTextMain, onClick = onNotifs)
                 }
-                RoundBtn(Icons.Filled.SportsEsports, "الألعاب", 34, MaterialTheme.colorScheme.tertiary, onClick = onGames)
                 RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 34, MaterialTheme.colorScheme.secondary, onClick = onSuggestions)
                 RoundBtn(
                     if (searching) Icons.Filled.Close else Icons.Filled.Search,
