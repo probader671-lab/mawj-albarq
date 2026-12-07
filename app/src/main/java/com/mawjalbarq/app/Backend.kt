@@ -436,18 +436,30 @@ object Feed {
                 // watched videos only come back as the last resort: after every unseen one, or when nothing unseen is left
                 val shown = if (unseen.isEmpty() || !moreAvailable) unseen + watched else unseen
                 deferredSeen.clear(); if (shown.size == unseen.size) deferredSeen.addAll(watched)
-                withContext(Dispatchers.Main) {
+                // Keep the displayed order stable across refreshes: the cached paint must not visibly swap
+                // the video the user is looking at when the network ranking lands. Items already on screen
+                // keep their positions; genuinely new or re-ranked items follow after them.
+                val finalOrder = withContext(Dispatchers.Main) {
+                    val current = videos.toList()
+                    val mergedOrder = if (current.isEmpty()) shown else {
+                        val inShown = shown.mapTo(HashSet()) { it.id }
+                        val kept = current.filter { inShown.contains(it.id) }
+                        val keptIds = kept.mapTo(HashSet()) { it.id }
+                        kept + shown.filter { !keptIds.contains(it.id) }
+                    }
                     videos.clear()
-                    videos.addAll(shown)
+                    videos.addAll(mergedOrder)
                     nextCursor = cursor
                     hasMore = moreAvailable
                     isOffline = false
                     error = false
                     cacheUpdatedAt = System.currentTimeMillis()
+                    mergedOrder
                 }
                 appCtx?.let { ctx ->
-                    VideoMetadataCache.save(ctx, merged)
-                    val targets = shown.filter { it.portrait }.ifEmpty { shown }
+                    // Cache the order actually shown so the next cold start paints the same list
+                    VideoMetadataCache.save(ctx, finalOrder)
+                    val targets = finalOrder.filter { it.portrait }.ifEmpty { finalOrder }
                     MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
                 }
             } catch (_: Exception) {
