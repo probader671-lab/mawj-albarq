@@ -190,13 +190,18 @@ private fun muxAudio(video: File, out: File): Boolean {
     } catch (_: Throwable) { false } finally { runCatching { ex.release() } }
 }
 
-/** Title + description from the speech in the video via the ai-title Edge Function (Groq).
- *  Listens to the whole video in 45 s pieces (max 14 pieces = 10 min). Longer videos are sampled: 14 pieces spread evenly.
- *  Empty strings when there is no usable speech or anything fails. */
-private suspend fun autoText(ctx: Context, video: File): Pair<String, String> {
+/** Title/description/labels/explicit-flag from the ai-title Edge Function (Groq). */
+private data class AiText(val title: String, val desc: String, val labels: List<String>, val explicit: Boolean)
+
+/** Speech analysis for the video via the ai-title Edge Function (Groq).
+ *  In [full] mode (no user title) it listens to the whole video in 45 s pieces (max 14 pieces = 10 min;
+ *  longer videos are sampled: 14 pieces spread evenly). Otherwise only the first 45 s piece, just for labels.
+ *  Empty fields when there is no usable speech or anything fails. */
+private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
+    val empty = AiText("", "", emptyList(), false)
     return try {
         val durMs = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(video)).durMs }.coerceAtLeast(1000L)
-        val seg = 45_000L; val maxSeg = 14
+        val seg = 45_000L; val maxSeg = if (full) 14 else 1
         val n = minOf(maxSeg.toLong(), (durMs + seg - 1) / seg).toInt().coerceAtLeast(1)
         val sb = StringBuilder()
         for (i in 0 until n) {
@@ -217,12 +222,17 @@ private suspend fun autoText(ctx: Context, video: File): Pair<String, String> {
             } finally { a.delete() }
         }
         val all = sb.toString().trim()
-        if (all.length < 4) return "" to ""
+        if (all.length < 4) return empty
         withContext(Dispatchers.IO) {
             val (c, t) = api("POST", "/functions/v1/ai-title", JSONObject().put("text", all.take(12000)).toString())
-            if (c != 200) "" to "" else JSONObject(t).let { it.optString("title") to it.optString("description") }
+            if (c != 200) empty else JSONObject(t).let { o ->
+                val la = o.optJSONArray("labels")
+                val ls = ArrayList<String>()
+                if (la != null) for (i in 0 until la.length()) { val s = la.optString(i); if (s.isNotBlank()) ls += s }
+                AiText(o.optString("title"), o.optString("description"), ls, o.optBoolean("explicit"))
+            }
         }
-    } catch (_: Exception) { "" to "" }
+    } catch (_: Exception) { empty }
 }
 
 /** Background upload pipeline: compress, check content, upload, publish. The uploader never waits on it. */
@@ -271,19 +281,24 @@ object UploadJobs {
         val out = File(ctx.cacheDir, "upload_" + System.currentTimeMillis() + ".mp4")
         status = "جارٍ ضغط الفيديو في الخلفية..."
         if (!compress(ctx, src, out, meta)) { status = ""; fail(ctx, "فشل ضغط الفيديو"); return }
+        // Speech AI always runs: it writes the title only when the user left it blank, and always adds content labels.
+        status = if (title.isBlank()) "جارٍ كتابة العنوان تلقائيًا..." else "جارٍ تحليل كلام الفيديو..."
+        val ai = autoText(ctx, out, title.isBlank())
         if (title.isBlank()) {
-            status = "جارٍ كتابة العنوان تلقائيًا..."
-            val (at, ad) = autoText(ctx, out)
-            title = at.ifBlank { "فيديو" }
-            if (desc.isBlank()) desc = ad
+            title = ai.title.ifBlank { "فيديو" }
+            if (desc.isBlank()) desc = ai.desc
         }
         status = "جارٍ فحص المحتوى في الخلفية..."
         val cfg = ModConfig.load()
         val mod = Moderation.check(ctx, out, cfg)
-        fun qBody(vid: String?) = JSONObject().put("kind", if (mod.verdict == Verdict.BLOCK) "blocked" else "review")
-            .put("reasons", org.json.JSONArray(mod.reasons)).put("music_share", mod.musicShare.toDouble()).put("music_max", mod.musicMax.toDouble())
+        // Explicit speech routes to admin review, same as an uncertain on-device check.
+        val reasons = ArrayList(mod.reasons)
+        var verdict = mod.verdict
+        if (ai.explicit) { reasons += "explicit_speech"; if (verdict == Verdict.ALLOW) verdict = Verdict.REVIEW }
+        fun qBody(vid: String?) = JSONObject().put("kind", if (verdict == Verdict.BLOCK) "blocked" else "review")
+            .put("reasons", org.json.JSONArray(reasons)).put("music_share", mod.musicShare.toDouble()).put("music_max", mod.musicMax.toDouble())
             .put("nsfw_max", mod.nsfwMax.toDouble()).put("faces", mod.faces).apply { if (vid != null) put("video_id", vid) }
-        if (mod.verdict == Verdict.BLOCK) {
+        if (verdict == Verdict.BLOCK) {
             api("POST", "/rest/v1/moderation_queue", qBody(null).toString())
             out.delete(); status = ""
             fail(ctx, "هذا المقطع يخالف قواعد المحتوى ولا يمكن نشره", false); return
@@ -300,25 +315,32 @@ object UploadJobs {
             r = uploadCloudinary(out) { p -> status = "جارٍ الرفع... " + (p * 100).toInt() + "%" }
         }
         val iaThumb = if (iaId != null) uploadThumb(out) else null
-        val keepForDeep = r != null && mod.verdict == Verdict.ALLOW
+        val keepForDeep = r != null && verdict == Verdict.ALLOW
         if (!keepForDeep) out.delete()
         if (r == null) { status = ""; fail(ctx, "فشل الرفع، تحقق من الاتصال"); return }
         status = "جارٍ النشر..."
         val pid = if (iaId != null) iaId else r.getString("public_id")
         val w = r.optInt("width"); val h = r.optInt("height")
+        // Labels: speech AI + on-device signals (people via ML Kit/Face++ path, music via YAMNet, Quran heuristic).
+        val labels = LinkedHashSet<String>()
+        labels += ai.labels
+        if (mod.faces > 0) labels += "people"
+        if (mod.quranLikely) labels += "quran"
+        if (mod.musicMax >= cfg.musicWindowP) labels += "music"
         val body = JSONObject().put("user_id", App.userId).put("title", title.trim().take(120)).put("description", desc.take(300))
             .put("video_url", if (iaId != null) "https://archive.org/download/$iaId/video.mp4" else r.getString("secure_url"))
             .put("thumbnail_url", if (iaId != null) (iaThumb ?: "https://archive.org/services/img/$iaId") else "https://res.cloudinary.com/${Cfg.CLOUD}/video/upload/so_0/$pid.jpg")
             .put("storage_type", if (iaId != null) "archive" else "cloudinary").put("media_public_id", pid).put("mime_type", "video/mp4")
             .put("size_bytes", r.optLong("bytes")).put("duration", Math.round(r.optDouble("duration", 0.0)).toInt())
             .put("width", w).put("height", h).put("is_vertical", h > w).put("is_short", r.optDouble("duration", 0.0) <= 90.0)
-            .put("status", if (mod.verdict == Verdict.REVIEW) "pending_review" else "ready")
+            .put("status", if (verdict == Verdict.REVIEW) "pending_review" else "ready")
             .put("music_score", mod.musicMax.toDouble().coerceIn(0.0, 1.0))
-            .put("is_quran", mod.quranLikely || (Reco.looksQuranic(title + " " + desc) && mod.musicMax < cfg.quranMaxMusic && mod.faces == 0))
+            .put("labels", org.json.JSONArray(labels.toList())).put("explicit_speech", ai.explicit)
+            .put("is_quran", mod.quranLikely || ((Reco.looksQuranic(title + " " + desc) || labels.contains("quran")) && mod.musicMax < cfg.quranMaxMusic && mod.faces == 0))
         val (c, rt) = api("POST", "/rest/v1/videos", body.toString(), prefer = "return=representation")
         status = ""
         if (c in 200..299) {
-            if (mod.verdict == Verdict.REVIEW) {
+            if (verdict == Verdict.REVIEW) {
                 val vid = try { JSONArray(rt).getJSONObject(0).getString("id") } catch (_: Exception) { null }
                 api("POST", "/rest/v1/moderation_queue", qBody(vid).toString())
                 toast(ctx, "المقطع قيد المراجعة وسيُنشر بعد موافقة الإدارة")
