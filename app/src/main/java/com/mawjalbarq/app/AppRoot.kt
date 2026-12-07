@@ -103,9 +103,9 @@ fun AppRoot(prefs: ThemePrefs) {
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Keep(0) { HomeScreen(onOpen = { sel = 1 }, onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }, onNotifs = { notifs = true }, onAi = { aiChat = true }, onGames = { games = true }) }
-                    if (sel == 1) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 })
+                    if (sel == 1) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 }, onSuggestions = { suggestions = true })
                     if (sel == 2) UploadScreen(onNeedLogin = { sel = 4 }, onDone = { sel = 1 })
-                    Keep(3) { PostsScreen(onNeedLogin = { sel = 4 }) }
+                    Keep(3) { PostsScreen(onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }) }
                     Keep(4) { ProfileScreen(prefs, onOpenFeed = { sel = 1 }, onSuggestions = { suggestions = true }, onGoUpload = { sel = 2 }) }
 
                     // Floating Mini-Player when minimized from FullPlayer
