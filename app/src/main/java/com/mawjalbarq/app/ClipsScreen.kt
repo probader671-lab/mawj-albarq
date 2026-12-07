@@ -346,6 +346,35 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                         }
                     }
 
+                    // Arabic auto-captions from the AI transcript (clips only)
+                    if (page == pager.settledPage && v.captions.isNotEmpty() && renderedFor == v.id) {
+                        var capPos by remember { mutableLongStateOf(-1L) }
+                        LaunchedEffect(curId) {
+                            while (true) { capPos = player.currentPosition; delay(200) }
+                        }
+                        val cap = v.captions.firstOrNull { capPos >= it.startMs && capPos < it.endMs }
+                        if (cap != null) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(start = 56.dp, end = 72.dp, bottom = if (barShown) 170.dp else 110.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0x990D131E))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    cap.text,
+                                    color = Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
                     // Top & bottom subtle gradient scrims so text & actions stay crisp and comfortable
                     if (!hidden) {
                         Box(
