@@ -19,8 +19,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MawjTheme(Accents[prefs.index]) {
                 LaunchedEffect(Unit) { Feed.load() }
-                var splash by remember { mutableStateOf(true) }
-                if (splash) IntroVideo { splash = false } else AppRoot(prefs)
+                AppRoot(prefs)
             }
         }
     }
