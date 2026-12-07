@@ -110,7 +110,7 @@ fun AppRoot(prefs: ThemePrefs) {
 
                     // Floating Mini-Player when minimized from FullPlayer
                     val mini = Feed.minimizedVideo
-                    val showMini = mini != null && Feed.activeVideo == null && !suggestions && !notifs && !aiChat
+                    val showMini = mini != null && Feed.activeVideo == null && !suggestions && !notifs && !aiChat && sel != 1
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -151,7 +151,6 @@ fun AppRoot(prefs: ThemePrefs) {
                 }
             }
             if (notifs) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { NotificationsScreen({ notifs = false }) { vid -> notifs = false; Feed.videos.firstOrNull { it.id == vid }?.let { Feed.open(it) { sel = 1 } } } }
-            if (aiChat) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { AiChatScreen({ aiChat = false }, { sel = 4 }) }
             if (games) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { GamesScreen { games = false } }
             if (suggestions) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { SuggestionsScreen { suggestions = false } }
             Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
