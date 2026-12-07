@@ -203,6 +203,21 @@ suspend fun uploadImageToCloud(ctx: Context, uri: android.net.Uri): String? = wi
 
 object Theme { var prefs: ThemePrefs? = null }
 
+/** One timed caption line from the AI transcript (Arabic auto-captions). Times are ms from video start. */
+data class Caption(val startMs: Long, val endMs: Long, val text: String)
+
+fun parseCaptions(o: JSONObject): List<Caption> {
+    val a = o.optJSONArray("captions") ?: return emptyList()
+    val out = ArrayList<Caption>(a.length())
+    for (i in 0 until a.length()) {
+        val c = a.optJSONObject(i) ?: continue
+        val t = c.optString("t").trim()
+        if (t.isEmpty()) continue
+        out += Caption((c.optDouble("s", 0.0) * 1000).toLong(), (c.optDouble("e", 0.0) * 1000).toLong(), t)
+    }
+    return out
+}
+
 data class Video(
     val id: String,
     val title: String,
@@ -222,7 +237,8 @@ data class Video(
     val verified: Boolean = false,
     val followers: Long = 0L,
     val isQuran: Boolean = false,
-    val musicScore: Float = 0f
+    val musicScore: Float = 0f,
+    val captions: List<Caption> = emptyList()
 ) {
     val portrait get() = h == 0 || h >= w
 }
@@ -340,7 +356,8 @@ object Feed {
                     verified = pr?.optBoolean("verified", false) == true,
                     followers = pr?.optLong("followers_count", 0L)?.coerceAtLeast(0L) ?: 0L,
                     isQuran = o.optBoolean("is_quran", false),
-                    musicScore = o.optDouble("music_score", 0.0).toFloat()
+                    musicScore = o.optDouble("music_score", 0.0).toFloat(),
+                    captions = parseCaptions(o)
                 )
             )
         }
@@ -377,7 +394,7 @@ object Feed {
     }
 
     private fun videosQuery(limit: Int, after: Video?): String =
-        "/rest/v1/videos?select=id,user_id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count,is_quran,music_score,profiles!videos_user_id_fkey(full_name,avatar_url,verified,followers_count)&status=eq.ready&deleted=eq.false" + (if (after != null && after.createdAt.isNotBlank()) cursorFilter(after.createdAt, after.id) else "") + "&order=created_at.desc,id.desc&limit=$limit"
+        "/rest/v1/videos?select=id,user_id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count,is_quran,music_score,captions,profiles!videos_user_id_fkey(full_name,avatar_url,verified,followers_count)&status=eq.ready&deleted=eq.false" + (if (after != null && after.createdAt.isNotBlank()) cursorFilter(after.createdAt, after.id) else "") + "&order=created_at.desc,id.desc&limit=$limit"
 
     suspend fun load() {
         if (loading) return
