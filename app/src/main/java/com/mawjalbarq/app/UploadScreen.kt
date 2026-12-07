@@ -191,19 +191,21 @@ private fun muxAudio(video: File, out: File): Boolean {
 }
 
 /** Title/description/labels/explicit-flag from the ai-title Edge Function (Groq). */
-private data class AiText(val title: String, val desc: String, val labels: List<String>, val explicit: Boolean)
+private data class AiText(val title: String, val desc: String, val labels: List<String>, val explicit: Boolean, val caps: List<Caption>)
 
 /** Speech analysis for the video via the ai-title Edge Function (Groq).
  *  In [full] mode (no user title) it listens to the whole video in 45 s pieces (max 14 pieces = 10 min;
  *  longer videos are sampled: 14 pieces spread evenly). Otherwise only the first 45 s piece, just for labels.
  *  Empty fields when there is no usable speech or anything fails. */
 private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
-    val empty = AiText("", "", emptyList(), false)
+    val empty = AiText("", "", emptyList(), false, emptyList())
     return try {
         val durMs = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(video)).durMs }.coerceAtLeast(1000L)
-        val seg = 45_000L; val maxSeg = if (full) 14 else 1
+        // Full listening also when the video is short enough to be a clip, so auto-captions cover all of it.
+        val seg = 45_000L; val maxSeg = if (full || durMs <= 120_000L) 14 else 1
         val n = minOf(maxSeg.toLong(), (durMs + seg - 1) / seg).toInt().coerceAtLeast(1)
         val sb = StringBuilder()
+        val caps = ArrayList<Caption>()
         for (i in 0 until n) {
             val start = if (durMs <= seg * maxSeg) i * seg else (i.toLong() * (durMs - seg) / (maxSeg - 1).coerceAtLeast(1))
             val end = minOf(start + seg, durMs)
@@ -216,7 +218,16 @@ private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
                 val t = withContext(Dispatchers.IO) {
                     val b64 = android.util.Base64.encodeToString(a.readBytes(), android.util.Base64.NO_WRAP)
                     val (c, tx) = api("POST", "/functions/v1/ai-title", JSONObject().put("audio", b64).put("transcribe_only", true).toString())
-                    if (c == 200) JSONObject(tx).optString("text") else ""
+                    if (c != 200) "" else JSONObject(tx).let { o ->
+                        // Timed caption lines; Whisper times are relative to this piece, so offset by its start.
+                        val sa = o.optJSONArray("segments")
+                        if (sa != null) for (k in 0 until sa.length()) {
+                            val so = sa.optJSONObject(k) ?: continue
+                            val st = so.optString("t").trim()
+                            if (st.isNotEmpty()) caps += Caption(start + (so.optDouble("s", 0.0) * 1000).toLong(), start + (so.optDouble("e", 0.0) * 1000).toLong(), st)
+                        }
+                        o.optString("text")
+                    }
                 }
                 if (t.isNotBlank()) sb.append(t.trim()).append(' ')
             } finally { a.delete() }
@@ -229,7 +240,7 @@ private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
                 val la = o.optJSONArray("labels")
                 val ls = ArrayList<String>()
                 if (la != null) for (i in 0 until la.length()) { val s = la.optString(i); if (s.isNotBlank()) ls += s }
-                AiText(o.optString("title"), o.optString("description"), ls, o.optBoolean("explicit"))
+                AiText(o.optString("title"), o.optString("description"), ls, o.optBoolean("explicit"), caps)
             }
         }
     } catch (_: Exception) { empty }
@@ -336,6 +347,7 @@ object UploadJobs {
             .put("status", if (verdict == Verdict.REVIEW) "pending_review" else "ready")
             .put("music_score", mod.musicMax.toDouble().coerceIn(0.0, 1.0))
             .put("labels", org.json.JSONArray(labels.toList())).put("explicit_speech", ai.explicit)
+            .put("captions", org.json.JSONArray().also { arr -> for (cp in ai.caps) arr.put(JSONObject().put("s", cp.startMs / 1000.0).put("e", cp.endMs / 1000.0).put("t", cp.text)) })
             .put("is_quran", mod.quranLikely || ((Reco.looksQuranic(title + " " + desc) || labels.contains("quran")) && mod.musicMax < cfg.quranMaxMusic && mod.faces == 0))
         val (c, rt) = api("POST", "/rest/v1/videos", body.toString(), prefer = "return=representation")
         status = ""
