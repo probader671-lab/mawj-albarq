@@ -316,8 +316,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
                                 pv.player = null
                             }
                         )
-                        if (renderedFor != v.id) Box(Modifier.fillMaxSize().background(Color.Black))
-                        if (isBuffering) {
+                        if (renderedFor != v.id) {
+                            Box(Modifier.fillMaxSize().background(Color.Black))
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.align(Alignment.Center).size(38.dp),
+                                strokeWidth = 3.dp
+                            )
+                        }
+                        if (isBuffering && renderedFor == v.id) {
                             CircularProgressIndicator(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.align(Alignment.Center).size(38.dp),
@@ -1153,4 +1160,3 @@ private fun CommentsSheet(v: Video, onNeedLogin: () -> Unit, onClose: () -> Unit
         }
     }
 }
-
