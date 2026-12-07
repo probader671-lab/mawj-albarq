@@ -169,7 +169,7 @@ private suspend fun uploadImage(ctx: Context, uri: Uri): String? = withContext(D
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PostsScreen(onNeedLogin: () -> Unit) {
+fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var posts by remember { mutableStateOf<List<Post>?>(null) }
@@ -255,6 +255,8 @@ fun PostsScreen(onNeedLogin: () -> Unit) {
                     composing = true
                 } else onNeedLogin()
             }
+            Spacer(Modifier.width(6.dp))
+            HeaderIconBtn(Icons.Filled.Lightbulb, "الاقتراحات", "posts_suggestions_button") { onSuggestions() }
             Spacer(Modifier.width(6.dp))
             HeaderIconBtn(
                 if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
