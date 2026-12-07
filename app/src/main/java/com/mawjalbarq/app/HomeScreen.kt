@@ -263,6 +263,7 @@ fun HomeScreen(
     var pullAcc by remember { mutableStateOf(0f) }
     var lastPullRefresh by remember { mutableLongStateOf(0L) }
     val pullThreshold = with(LocalDensity.current) { 110.dp.toPx() }
+    val pullHaptic = LocalHapticFeedback.current
     val conn = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -278,7 +279,7 @@ fun HomeScreen(
                         val now = System.currentTimeMillis()
                         if (now - lastPullRefresh >= 10_000L && !Feed.loading) {
                             lastPullRefresh = now
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            pullHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scope.launch { Feed.load() }
                         }
                     }
