@@ -388,7 +388,8 @@ object Feed {
         val (c, t) = api("GET", videosQuery(PAGE_SIZE, null))
         if (c == 200) {
             try {
-                val (raw0, parsed0) = parse(t)
+                // Parsing the JSON of a page is pure work: keep it off the main thread
+                val (raw0, parsed0) = withContext(Dispatchers.Default) { parse(t) }
                 val merged = ArrayList<Video>(parsed0)
                 var cursor: Video? = parsed0.lastOrNull()
                 var moreAvailable = raw0 >= PAGE_SIZE
@@ -397,7 +398,7 @@ object Feed {
                 while (moreAvailable && merged.count { !it.portrait } < 10 && extraPages < 3) {
                     val (cExtra, tExtra) = api("GET", videosQuery(PAGE_SIZE, cursor))
                     if (cExtra != 200) break
-                    val (rawExtra, parsedExtra) = parse(tExtra)
+                    val (rawExtra, parsedExtra) = withContext(Dispatchers.Default) { parse(tExtra) }
                     if (rawExtra == 0) {
                         moreAvailable = false
                         break

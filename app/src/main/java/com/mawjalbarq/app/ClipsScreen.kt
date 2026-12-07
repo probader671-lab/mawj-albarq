@@ -184,8 +184,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
             Feed.loadMore(ensureWide = false)
         }
     }
-    LaunchedEffect(curId, videos.size) {
-        MediaCache.smartPrefetchNext(ctx, videos, cur, lookahead = 10)
+    // Warm the next clips only after the current one is on screen, so the playing video gets the bandwidth first
+    LaunchedEffect(curId, videos.size, renderedFor) {
+        if (renderedFor == curId) MediaCache.smartPrefetchNext(ctx, videos, cur, lookahead = 10)
     }
     LaunchedEffect(curId) {
         while (true) {
