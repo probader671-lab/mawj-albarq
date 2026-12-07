@@ -35,11 +35,15 @@ Deno.serve(async (req) => {
     const fd = new FormData();
     fd.set("file", new Blob([bin], { type: "audio/mp4" }), "a.m4a");
     fd.set("model", "whisper-large-v3-turbo");
-    fd.set("response_format", "json");
+    fd.set("response_format", "verbose_json");
     const tr = await fetch(`${GROQ}/audio/transcriptions`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: fd });
     if (!tr.ok) return J({ title: "", description: "", reason: "stt_" + tr.status });
-    text = ((await tr.json()).text ?? "").trim().slice(0, 3000);
-    if (body.transcribe_only) return J({ text });
+    const tj = await tr.json();
+    text = (tj.text ?? "").trim().slice(0, 3000);
+    if (body.transcribe_only) {
+      const segs = Array.isArray(tj.segments) ? tj.segments.slice(0, 200).map((s: any) => ({ s: Math.round((Number(s.start) || 0) * 100) / 100, e: Math.round((Number(s.end) || 0) * 100) / 100, t: String(s.text ?? "").trim() })).filter((s: any) => s.t.length > 0) : [];
+      return J({ text, segments: segs });
+    }
     }
     if (text.length < 4) return J({ title: "", description: "", reason: "short_" + text.length });
     const cr = await fetch(`${GROQ}/chat/completions`, {
