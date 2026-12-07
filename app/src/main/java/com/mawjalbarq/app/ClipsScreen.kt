@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
+fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions: () -> Unit = {}) {
     DarkLock()
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -318,6 +318,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
                         )
                         if (renderedFor != v.id) {
                             Box(Modifier.fillMaxSize().background(Color.Black))
+                            VideoThumb(v, Modifier.fillMaxSize(), if (fillZoom) ContentScale.Crop else ContentScale.Fit)
                             CircularProgressIndicator(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.align(Alignment.Center).size(38.dp),
@@ -412,7 +413,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
                                     onToggleMute = { muted = !muted; player.volume = if (muted) 0f else 1f },
                                     onToggleSave = doSave,
-                                    onReport = { reportFor = v }
+                                    onReport = { reportFor = v },
+                                    onSuggestions = onSuggestions
                                 )
                             }
                         } else null
@@ -747,7 +749,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
                                         saveRev = saved; saveTick++
                                         scope.launch { Feed.toggleSave(v.id) }
                                     },
-                                    onReport = { reportFor = v }
+                                    onReport = { reportFor = v },
+                                    onSuggestions = onSuggestions
                                 )
                             }
                         } else {
@@ -828,7 +831,8 @@ private fun ClipSettingsControl(
     onCycleSpeed: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSave: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    onSuggestions: (() -> Unit)? = null
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -953,6 +957,13 @@ private fun ClipSettingsControl(
                 text = { Text(if (saved) "إزالة من المحفوظات" else "حفظ المقطع", color = Color.White, fontFamily = Cairo) },
                 onClick = { onToggleSave(); menu = false }
             )
+            if (onSuggestions != null) {
+                DropdownMenuItem(
+                    leadingIcon = { Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp)) },
+                    text = { Text("الاقتراحات", color = Color.White, fontFamily = Cairo) },
+                    onClick = { onSuggestions.invoke(); menu = false }
+                )
+            }
             HorizontalDivider(color = Color(0x22FFFFFF), thickness = 0.5.dp)
             DropdownMenuItem(
                 leadingIcon = { Icon(Icons.Filled.Flag, null, tint = Color(0xFFFF6B6B), modifier = Modifier.size(20.dp)) },
