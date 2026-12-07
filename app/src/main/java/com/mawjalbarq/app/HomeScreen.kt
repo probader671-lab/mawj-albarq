@@ -359,7 +359,6 @@ fun HomeScreen(
                     RoundBtn(Icons.Filled.Notifications, "الإشعارات", 34, WatchTextMain, onClick = onNotifs)
                 }
                 RoundBtn(Icons.Filled.SportsEsports, "الألعاب", 34, MaterialTheme.colorScheme.tertiary, onClick = onGames)
-                RoundBtn(Icons.Filled.SmartToy, "المساعد الذكي", 34, MaterialTheme.colorScheme.primary, onClick = onAi)
                 RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 34, MaterialTheme.colorScheme.secondary, onClick = onSuggestions)
                 RoundBtn(
                     if (searching) Icons.Filled.Close else Icons.Filled.Search,
