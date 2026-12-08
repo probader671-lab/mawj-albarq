@@ -155,7 +155,7 @@ suspend fun loadPosts(after: Post? = null): List<Post>? {
 
 private suspend fun uploadImage(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
     try {
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+        val bytes = scaledJpeg(ctx, uri, 1600, 85) ?: ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
         val sig = cloudSign("image") ?: return@withContext null
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addSig(sig)
             .addFormDataPart("file", "p.jpg", bytes.toRequestBody("image/jpeg".toMediaType()))
