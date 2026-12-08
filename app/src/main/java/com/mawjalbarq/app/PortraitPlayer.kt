@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -46,25 +47,40 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     BackHandler { onClose() }
     var firstFrame by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
+    // Load failure: auto-retry once, then show an error with a manual retry instead of a black screen
+    var failed by remember { mutableStateOf(false) }
+    var retriedOnce by remember { mutableStateOf(false) }
     val player = remember {
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx))).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true; Media.withMp4Fallback(this)
             setMediaItem(MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()); prepare()
         }
     }
-    // Leaving the app pauses the video so it does not keep playing in the background
+    // Leaving the app pauses the video so it does not keep playing in the background; coming back resumes it
+    var pausedByLife by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_PAUSE && !(v.isQuran && QuranPrefs.enabled(ctx))) player.playWhenReady = false
+            if (e == Lifecycle.Event.ON_PAUSE && !(v.isQuran && QuranPrefs.enabled(ctx))) {
+                pausedByLife = player.playWhenReady
+                player.playWhenReady = false
+            }
+            if (e == Lifecycle.Event.ON_RESUME && pausedByLife) {
+                pausedByLife = false
+                player.playWhenReady = true
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
-            override fun onRenderedFirstFrame() { firstFrame = true }
+            override fun onRenderedFirstFrame() { firstFrame = true; failed = false }
             override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING }
+            override fun onPlayerError(error: PlaybackException) {
+                if (!retriedOnce) { retriedOnce = true; player.prepare() }
+                else { failed = true; buffering = false }
+            }
         }
         player.addListener(l)
         onDispose { player.removeListener(l); player.clearVideoSurface(); player.release() }
@@ -82,7 +98,20 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
             onRelease = { it.player = null }
         )
         if (!firstFrame) Box(Modifier.fillMaxSize().background(Color.Black))
-        if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        if (buffering && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
+        if (failed) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                androidx.compose.foundation.layout.Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Text("تعذر تشغيل المقطع", color = Color.White)
+                    androidx.compose.material3.TextButton(onClick = {
+                        failed = false
+                        retriedOnce = false
+                        buffering = true
+                        player.prepare()
+                    }) { androidx.compose.material3.Text("إعادة المحاولة", color = Color.White) }
+                }
+            }
+        }
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
             Icon(Icons.Filled.Close, "إغلاق", tint = Color.White)
         }
