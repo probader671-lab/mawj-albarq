@@ -81,11 +81,12 @@ fun UpdatePrompt() {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    info?.let { (_, url) ->
+    info?.let { (newCode, url) ->
         AlertDialog(onDismissRequest = { if (!busy) info = null },
             title = { Text("تحديث جديد") },
             text = { Column {
-                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "توجد نسخة أحدث من موج البرق. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.")
+                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "توجد نسخة أحدث من موج البرق. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.
+النسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
                 if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
             } },
             confirmButton = { TextButton(enabled = !busy, onClick = {
@@ -107,4 +108,4 @@ fun UpdatePrompt() {
             }) { Text("تحديث") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { info = null }) { Text("لاحقاً") } })
     }
-}
+            }
