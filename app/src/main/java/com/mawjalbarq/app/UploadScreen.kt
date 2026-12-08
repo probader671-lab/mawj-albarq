@@ -136,8 +136,10 @@ suspend fun uploadArchive(f: File, title: String, onProgress: (Float) -> Unit): 
 private suspend fun uploadThumb(f: File): String? = withContext(Dispatchers.IO) {
     try {
         val r = MediaMetadataRetriever(); r.setDataSource(f.absolutePath)
-        val bmp = r.getFrameAtTime(1_000_000) ?: r.getFrameAtTime(0); r.release()
-        if (bmp == null) return@withContext null
+        val bmp0 = r.getFrameAtTime(1_000_000) ?: r.getFrameAtTime(0); r.release()
+        if (bmp0 == null) return@withContext null
+        val ls = maxOf(bmp0.width, bmp0.height)
+        val bmp = if (ls > 1280) { val s = 1280f / ls; android.graphics.Bitmap.createScaledBitmap(bmp0, (bmp0.width * s).toInt().coerceAtLeast(1), (bmp0.height * s).toInt().coerceAtLeast(1), true) } else bmp0
         val bo = java.io.ByteArrayOutputStream(); bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, bo)
         val sig = cloudSign("image") ?: return@withContext null
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addSig(sig)
