@@ -248,7 +248,6 @@ fun HomeScreen(
     onNeedLogin: () -> Unit = {},
     onSuggestions: () -> Unit = {},
     onNotifs: () -> Unit = {},
-    onAi: () -> Unit = {},
     onGames: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
