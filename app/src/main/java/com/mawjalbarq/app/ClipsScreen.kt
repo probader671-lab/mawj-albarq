@@ -132,7 +132,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) { isBuffering = state == Player.STATE_BUFFERING }
             override fun onPlayerError(error: PlaybackException) {
-                if (retriedFor != curId) { retriedFor = curId; loadErr = false; player.prepare() }
+                val cid = player.currentMediaItem?.mediaId
+                if (retriedFor != cid) { retriedFor = cid; loadErr = false; player.prepare() }
                 else { loadErr = true; isBuffering = false }
             }
         }
