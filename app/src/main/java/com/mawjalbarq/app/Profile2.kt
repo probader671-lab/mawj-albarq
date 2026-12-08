@@ -425,10 +425,10 @@ fun EditProfileSheet(cur: ProfileData, onDone: (Boolean) -> Unit) {
     var previewEnlarged by remember { mutableStateOf(false) }
 
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u)?.let { avatar = it }; busy = false } }
+        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u, 512)?.let { avatar = it }; busy = false } }
     }
     val pickBanner = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u)?.let { banner = it }; busy = false } }
+        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u, 1280)?.let { banner = it }; busy = false } }
     }
 
     if (previewEnlarged) {
