@@ -100,8 +100,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
 
     val pager = rememberPagerState { videos.size }
     val player = remember {
+        // Start on the first buffered 250 ms; keep a small buffer so a weak connection does not spend its bandwidth on far-ahead data
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 35_000, 250, 500)
+            .setBufferDurationsMs(5_000, 20_000, 250, 1_000)
             .build()
         ExoPlayer.Builder(ctx)
             .setLoadControl(loadControl)
@@ -174,6 +175,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
     LaunchedEffect(curId) {
         isBuffering = true
         renderedFor = null
+        // Stop the previous clip first so its last frame and audio do not carry over to the new one
+        player.stop()
         player.setMediaItem(MediaItem.Builder().setMediaId(curId).setUri(Uri.parse(Media.playUrl(videos[cur].url, videos[cur].duration))).build())
         player.prepare()
         QuranBg.sync(ctx, player, videos[cur].isQuran)
@@ -184,9 +187,12 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
             Feed.loadMore(ensureWide = false)
         }
     }
-    // Warm the next clips only after the current one is on screen, so the playing video gets the bandwidth first
+    // Warm the next clips only after the current one is on screen and has had a few seconds of bandwidth to itself
     LaunchedEffect(curId, videos.size, renderedFor) {
-        if (renderedFor == curId) MediaCache.smartPrefetchNext(ctx, videos, cur, lookahead = 10)
+        if (renderedFor == curId) {
+            delay(3_000)
+            MediaCache.smartPrefetchNext(ctx, videos, cur, lookahead = 10)
+        }
     }
     LaunchedEffect(curId) {
         while (true) {
@@ -304,6 +310,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}) {
                                     useController = false
                                     keepScreenOn = true
                                     resizeMode = targetMode
+                                    setShutterBackgroundColor(android.graphics.Color.BLACK)
                                     this.player = player
                                 }
                             },

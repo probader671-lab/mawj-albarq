@@ -113,7 +113,7 @@ object MediaCache {
     /**
      * Smart DataStore-backed pre-fetch of the next [lookahead] (default 10) videos after [currentIndex].
      * - Tier 1 (+1..+3): sequentially warmed with deeper buffers (3 MB MP4 or HLS master+variant+2 segments).
-     * - Tier 2 (+4..+10): warmed concurrently (2 workers) with fast-start buffers (1 MB MP4 or HLS master+variant+1 segment).
+     * - Tier 2 (+4..+10): warmed one at a time with fast-start buffers (1 MB MP4 or HLS master+variant+1 segment).
      * - Skips clips already confirmed in both DataStore and SimpleCache to eliminate redundant downloads.
      */
     suspend fun smartPrefetchNext(
@@ -155,10 +155,11 @@ object MediaCache {
             )
         }
 
-        // Tier 2: Remaining lookahead videos (+4..+10), bounded 2-worker parallel warmup
+        // Tier 2: Remaining lookahead videos (+4..+10), warmed one at a time
         val secondary = upcoming.drop(IMMEDIATE_TIER_COUNT)
         if (secondary.isNotEmpty()) {
-            val semaphore = Semaphore(permits = 2)
+            // One worker at a time, so far-ahead clips never run in parallel with the clip on screen on a weak connection
+            val semaphore = Semaphore(permits = 1)
             coroutineScope {
                 secondary.map { v ->
                     async(Dispatchers.IO) {
