@@ -111,7 +111,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     }
     var isBuffering by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
-    // id of the video whose first frame has been drawn; until it matches the page, a black cover hides the previous video's last frame
+    // id of the video CONFIRMED playing on screen (position advanced past 150 ms). Until it matches the page,
+    // a black cover hides the previous clip: onRenderedFirstFrame alone cannot be trusted, because switching
+    // items re-renders the PREVIOUS clip's last decoded frame onto a fresh surface and still fires the callback.
     var renderedFor by remember { mutableStateOf<String?>(null) }
     // Index in videos[] that playlist slot 0 currently holds; -1 = no playlist built yet.
     // The sliding 3-item window lets ExoPlayer prebuffer the next clips during playback.
@@ -121,7 +123,6 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) { isBuffering = state == Player.STATE_BUFFERING }
-            override fun onRenderedFirstFrame() { renderedFor = player.currentMediaItem?.mediaId }
         }
         player.addListener(listener)
         onDispose {
@@ -199,6 +200,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         player.playWhenReady = Feed.activeVideo == null
         if (cur >= videos.size - 10 && Feed.hasMore && !Feed.loadingMore) {
             Feed.loadMore(ensureWide = false)
+        }
+    }
+    // The cover lifts only once the CURRENT clip is genuinely playing: its media item is current and its
+    // position has advanced past 150 ms. The previous clip's stale frame re-render never passes this check
+    // because by the switch its position belongs to the new item (starts at 0).
+    LaunchedEffect(curId) {
+        while (renderedFor != curId) {
+            if (player.currentMediaItem?.mediaId == curId && player.currentPosition > 150L) renderedFor = curId
+            else delay(60)
         }
     }
     // Warm the next clips only after the current one is on screen, so the playing video gets the bandwidth first
@@ -313,7 +323,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             )
                         }
                 ) {
-                    if (page == pager.settledPage && Feed.activeVideo == null) {
+                    if (page == pager.settledPage && !pager.isScrollInProgress && Feed.activeVideo == null) {
                         val targetMode = if (fillZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         AndroidView(
                             factory = { c ->
