@@ -85,8 +85,7 @@ fun UpdatePrompt() {
         AlertDialog(onDismissRequest = { if (!busy) info = null },
             title = { Text("تحديث جديد") },
             text = { Column {
-                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "توجد نسخة أحدث من موج البرق. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.
-النسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
+                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "توجد نسخة أحدث من موج البرق. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.\nالنسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
                 if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
             } },
             confirmButton = { TextButton(enabled = !busy, onClick = {
@@ -108,4 +107,4 @@ fun UpdatePrompt() {
             }) { Text("تحديث") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { info = null }) { Text("لاحقاً") } })
     }
-            }
+}
