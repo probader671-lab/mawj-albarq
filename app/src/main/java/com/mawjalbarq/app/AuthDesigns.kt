@@ -95,8 +95,7 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
     DarkLock()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Design is fixed to ORBS_FLIP (design 1); the experimental 1-2-3-4 switcher was removed.
-    val design = AuthDesign.ORBS_FLIP
+    var design by remember { mutableStateOf(AuthDesignPrefs.load(ctx)) }
     val form = remember { AuthFormHolder() }
 
     fun submit() {
@@ -144,6 +143,21 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                 .padding(top = 12.dp, bottom = 96.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            DesignSwitcherBar(
+                active = design,
+                onSelect = { d ->
+                    design = d
+                    form.error = null
+                    AuthDesignPrefs.save(ctx, d)
+                }
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                design.title,
+                color = Color(0xCCFFFFFF),
+                fontSize = 12.sp,
+                fontFamily = Cairo
+            )
             Spacer(Modifier.height(14.dp))
 
             Box(Modifier.fillMaxWidth().widthIn(max = 430.dp)) {
