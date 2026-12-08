@@ -15,7 +15,7 @@ jobs:
         with: { gradle-version: 8.7 }
       - name: Build release APK (same signature as demo; validates minify/shrink/ABI trim)
         run: |
-          for i in 1 2 3; do gradle --no-daemon :app:assembleRelease && break || sleep 10; done
+          for i in 1 2 3; do gradle --no-daemon -PallAbis :app:assembleRelease && break || sleep 10; done
           test -f app/build/outputs/apk/release/app-release.apk
       - name: Enable KVM
         run: |
