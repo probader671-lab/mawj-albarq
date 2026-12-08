@@ -146,11 +146,20 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
     }
 
     // Leaving the app (home button, screen off) pauses the video so it does not keep playing in the background.
-    // A Quran recitation with background play switched on keeps going, as before.
+    // A Quran recitation with background play switched on keeps going, as before. Coming back resumes playback
+    // if the video was playing when we left (otherwise it stays frozen, sometimes on a black recreated surface).
+    var pausedByLife by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_PAUSE && !(cur.isQuran && QuranPrefs.enabled(ctx))) player.playWhenReady = false
+            if (e == Lifecycle.Event.ON_PAUSE && !(cur.isQuran && QuranPrefs.enabled(ctx))) {
+                pausedByLife = player.playWhenReady
+                player.playWhenReady = false
+            }
+            if (e == Lifecycle.Event.ON_RESUME && pausedByLife) {
+                pausedByLife = false
+                player.playWhenReady = true
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -1190,4 +1199,3 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         }
     }
 }
-
