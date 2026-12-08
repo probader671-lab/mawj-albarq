@@ -1,0 +1,88 @@
+name: Runtime Test
+on:
+  push:
+    branches: [rt-test]
+  workflow_dispatch:
+
+jobs:
+  drive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: 8.7 }
+      - name: Build debug APK
+        run: |
+          for i in 1 2 3; do gradle --no-daemon :app:assembleDebug && break || sleep 10; done
+          test -f app/build/outputs/apk/debug/app-debug.apk
+      - name: Install pillow for pixel metrics
+        run: pip install pillow --quiet
+      - name: Drive the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -x
+            mkdir -p shots
+            adb wait-for-device
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            W=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | head -1 | cut -dx -f1)
+            H=$(adb shell wm size | grep -oE "[0-9]+x[0-9]+" | head -1 | cut -dx -f2)
+            echo "screen=${W}x${H}"
+            adb shell monkey -p com.mawjalbarq.app -c android.intent.category.LAUNCHER 1
+            sleep 4
+            adb shell input tap $((W/2)) $((H/2))
+            sleep 14
+            adb exec-out screencap -p > shots/01_home.png
+            adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+            adb pull /sdcard/u.xml shots/ui_home.xml >/dev/null 2>&1
+            adb shell input tap $((W/2)) $((H*38/100))
+            sleep 9
+            adb exec-out screencap -p > shots/02_tapped.png
+            adb shell uiautomator dump /sdcard/u2.xml >/dev/null 2>&1
+            adb pull /sdcard/u2.xml shots/ui_tapped.xml >/dev/null 2>&1
+            adb shell input keyevent 4
+            sleep 3
+            adb exec-out screencap -p > shots/03_back.png
+            XY=$(python3 -c "
+            import re
+            try:
+                xml = open('shots/ui_home.xml', encoding='utf-8', errors='ignore').read()
+            except Exception:
+                xml = ''
+            hit = ''
+            for m in re.finditer(r'<node[^>]*>', xml):
+                if 'مقاطع' in m.group(0):
+                    b = re.search(r'bounds=.\[(\d+),(\d+)\]\[(\d+),(\d+)\].', m.group(0))
+                    if b:
+                        l, t, r, bo = map(int, b.groups())
+                        hit = str((l+r)//2) + ' ' + str((t+bo)//2)
+                        break
+            print(hit)
+            ")
+            if [ -z "$XY" ]; then XY="$((W*30/100)) $((H-120))"; fi
+            adb shell input tap $XY
+            sleep 9
+            adb exec-out screencap -p > shots/04_clips.png
+            adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350
+            sleep 6
+            adb exec-out screencap -p > shots/05_swipe1.png
+            adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 350
+            sleep 6
+            adb exec-out screencap -p > shots/06_swipe2.png
+            adb logcat -d -v time > shots/logcat.txt 2>&1 || true
+      - name: Report
+        if: always()
+        run: |
+          echo ZnJvbSBQSUwgaW1wb3J0IEltYWdlCmltcG9ydCBnbG9iLCBiYXNlNjQsIGlvLCByZQpwcmludCgnIyMgUnVudGltZSBtZXRyaWNzJykKcHJpbnQoJ2BgYCcpCmZvciBwIGluIHNvcnRlZChnbG9iLmdsb2IoJ3Nob3RzLyoucG5nJykpOgogICAgaW0gPSBJbWFnZS5vcGVuKHApLmNvbnZlcnQoJ0wnKQogICAgdywgaCA9IGltLnNpemUKICAgIGltMiA9IGltLmNyb3AoKGludCh3KjAuMTUpLCBpbnQoaCowLjE1KSwgaW50KHcqMC44NSksIGludChoKjAuOCkpKQogICAgcHggPSBsaXN0KGltMi5nZXRkYXRhKCkpCiAgICBtZWFuID0gc3VtKHB4KSAvIGxlbihweCkKICAgIGJsYWNrID0gc3VtKDEgZm9yIHYgaW4gcHggaWYgdiA8IDEyKSAqIDEwMC4wIC8gbGVuKHB4KQogICAgcHJpbnQoJyVzIG1lYW49JS4xZiBibGFjaz0lLjFmJSUnICUgKHAsIG1lYW4sIGJsYWNrKSkKcHJpbnQoJ2BgYCcpCnByaW50KCcjIyBMb2djYXQgZXJyb3JzJykKcHJpbnQoJ2BgYCcpCnRyeToKICAgIGxjID0gb3Blbignc2hvdHMvbG9nY2F0LnR4dCcsIGVuY29kaW5nPSd1dGYtOCcsIGVycm9ycz0naWdub3JlJykucmVhZCgpCiAgICBsaW5lcyA9IFtsIGZvciBsIGluIGxjLnNwbGl0bGluZXMoKSBpZiByZS5zZWFyY2gocidFeG9QbGF5ZXJ8TWVkaWFDb2RlY3xBbmRyb2lkUnVudGltZXxGQVRBTHxQbGF5YmFja0V4Y2VwdGlvbnxlcnJvcicsIGwsIHJlLkkpIGFuZCAnZXJyb3JfcHJvbmUnIG5vdCBpbiBsXQogICAgcHJpbnQoJ1xuJy5qb2luKGxpbmVzWy00MDpdKSBvciAnbm9uZScpCmV4Y2VwdCBFeGNlcHRpb24gYXMgZToKICAgIHByaW50KCdsb2djYXQgdW5hdmFpbGFibGUnLCBlKQpwcmludCgnYGBgJykKZm9yIHAgaW4gc29ydGVkKGdsb2IuZ2xvYignc2hvdHMvKi5wbmcnKSk6CiAgICBpbSA9IEltYWdlLm9wZW4ocCkuY29udmVydCgnUkdCJykKICAgIGltLnRodW1ibmFpbCgoMzIwLCA3MjApKQogICAgYnVmID0gaW8uQnl0ZXNJTygpCiAgICBpbS5zYXZlKGJ1ZiwgJ0pQRUcnLCBxdWFsaXR5PTU4KQogICAgYjY0ID0gYmFzZTY0LmI2NGVuY29kZShidWYuZ2V0dmFsdWUoKSkuZGVjb2RlKCkKICAgIG5hbWUgPSBwLnNwbGl0KCcvJylbLTFdLnJlcGxhY2UoJy5wbmcnLCAnJykKICAgIHByaW50KCdCNjRTSE9UOiVzOkJFR0lOJyAlIG5hbWUpCiAgICBwcmludChiNjQpCiAgICBwcmludCgnQjY0U0hPVDolczpFTkQnICUgbmFtZSkK | base64 -d > /tmp/rt.py
+          python3 /tmp/rt.py >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-shots
+          path: shots/
