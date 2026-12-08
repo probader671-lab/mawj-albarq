@@ -191,7 +191,7 @@ fun MultipartBody.Builder.addSig(s: CloudSig): MultipartBody.Builder = this
 
 /** Decode a picked image, apply EXIF rotation, downscale so the LONG side is at most maxSide, re-encode JPEG. Null on any failure (decode error, empty output); callers fall back to the original bytes so a compression failure never blocks the upload. Camera photos are 4000px+ and must never go up raw. */
 fun scaledJpeg(ctx: Context, uri: android.net.Uri, maxSide: Int, quality: Int): ByteArray? {
-    try {
+    return try {
         val cr = ctx.contentResolver
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
         cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) } ?: return null
