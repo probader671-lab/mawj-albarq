@@ -386,6 +386,7 @@ fun BoxScope.XPillClipOverlay(
                             fontFamily = Cairo,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(shadow = Shadow(Color(0xAA000000), blurRadius = 6f)),
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (v.verified) {
@@ -398,7 +399,8 @@ fun BoxScope.XPillClipOverlay(
                         color = Color(0xFFC2CAD6),
                         fontSize = 11.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = Shadow(Color(0x99000000), blurRadius = 5f))
                     )
                 }
                 if (v.userId.isNotBlank() && v.userId != App.userId) {
@@ -532,6 +534,9 @@ fun BoxScope.XPillClipOverlay(
 
 @Composable
 private fun ExpandableClipTitle(title: String, desc: String, open: Boolean, onToggle: () -> Unit) {
+    // Hide the placeholder title ("فيديو" is stored when an upload has no title)
+    val shownTitle = title.trim().let { if (it.isEmpty() || it == "فيديو") "" else it }
+    if (shownTitle.isEmpty() && desc.isBlank()) return
     Row(
         Modifier
             .clip(RoundedCornerShape(8.dp))
@@ -540,16 +545,18 @@ private fun ExpandableClipTitle(title: String, desc: String, open: Boolean, onTo
             .testTag("clip_title_toggle"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            title,
-            color = Color.White,
-            fontSize = 13.sp,
-            fontFamily = Cairo,
-            maxLines = if (open) 4 else 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(shadow = Shadow(Color(0xAA000000), blurRadius = 5f)),
-            modifier = Modifier.weight(1f, fill = false)
-        )
+        if (shownTitle.isNotEmpty()) {
+            Text(
+                shownTitle,
+                color = Color.White,
+                fontSize = 13.sp,
+                fontFamily = Cairo,
+                maxLines = if (open) 4 else 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(shadow = Shadow(Color(0xAA000000), blurRadius = 5f)),
+                modifier = Modifier.weight(1f, fill = false)
+            )
+        }
         if (desc.isNotBlank()) {
             Spacer(Modifier.width(4.dp))
             Icon(
@@ -603,11 +610,15 @@ private fun CleanStackIcon(
             Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color(0x660B0F17))
-                .border(0.75.dp, Color(0x28FFFFFF), CircleShape),
+                .background(Color(0x99000000))
+                .border(0.75.dp, Color(0x40FFFFFF), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size((iconSize - 6).coerceAtLeast(21).dp).scale(sc.value))
+            val sz = (iconSize - 6).coerceAtLeast(21).dp
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(sz).scale(sc.value).offset(x = 0.dp, y = 1.25.dp))
+                Icon(icon, label, tint = tint, modifier = Modifier.size(sz).scale(sc.value))
+            }
         }
         if (label.isNotEmpty()) {
             Spacer(Modifier.height(3.dp))
