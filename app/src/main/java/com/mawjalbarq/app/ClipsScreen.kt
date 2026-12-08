@@ -63,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -98,7 +99,10 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         return
     }
 
-    val pager = rememberPagerState { videos.size }
+    // Entering from a Home tap: Feed.jumpTo already holds the tapped index. Start the pager there directly
+    // so the playlist builds around the tapped clip instead of page 0 + jump (double load, black flicker).
+    val startPage = remember { Feed.jumpTo?.coerceIn(0, (Feed.videos.size - 1).coerceAtLeast(0)) ?: 0 }
+    val pager = rememberPagerState(initialPage = startPage) { videos.size }
     val player = remember {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 90_000, 250, 500)
@@ -115,6 +119,10 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     // a black cover hides the previous clip: onRenderedFirstFrame alone cannot be trusted, because switching
     // items re-renders the PREVIOUS clip's last decoded frame onto a fresh surface and still fires the callback.
     var renderedFor by remember { mutableStateOf<String?>(null) }
+    // Current clip failed to load (network/cache/404). Black cover must not spin forever: auto-retry once,
+    // then show an error with a manual retry. Also lifted by the 8s timeout below.
+    var loadErr by remember { mutableStateOf(false) }
+    var retriedFor by remember { mutableStateOf<String?>(null) }
     // Index in videos[] that playlist slot 0 currently holds; -1 = no playlist built yet.
     // The sliding 3-item window lets ExoPlayer prebuffer the next clips during playback.
     var playlistBase by remember { mutableIntStateOf(-1) }
@@ -123,6 +131,10 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) { isBuffering = state == Player.STATE_BUFFERING }
+            override fun onPlayerError(error: PlaybackException) {
+                if (retriedFor != curId) { retriedFor = curId; loadErr = false; player.prepare() }
+                else { loadErr = true; isBuffering = false }
+            }
         }
         player.addListener(listener)
         onDispose {
@@ -133,10 +145,20 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         }
     }
 
+    // Resuming the app restarts a clip we paused on the way out; without this the video stays frozen
+    // (and can show plain black after the surface was recreated) until the user taps.
+    var pausedByLife by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_PAUSE && !(videos.getOrNull(pager.currentPage)?.isQuran == true && QuranPrefs.enabled(ctx))) player.playWhenReady = false
+            if (e == Lifecycle.Event.ON_PAUSE && !(videos.getOrNull(pager.currentPage)?.isQuran == true && QuranPrefs.enabled(ctx))) {
+                pausedByLife = player.playWhenReady
+                player.playWhenReady = false
+            }
+            if (e == Lifecycle.Event.ON_RESUME && pausedByLife) {
+                pausedByLife = false
+                if (Feed.activeVideo == null) player.playWhenReady = true
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -206,9 +228,16 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     // position has advanced past 150 ms. The previous clip's stale frame re-render never passes this check
     // because by the switch its position belongs to the new item (starts at 0).
     LaunchedEffect(curId) {
+        loadErr = false
+        var waitedMs = 0L
         while (renderedFor != curId) {
-            if (player.currentMediaItem?.mediaId == curId && player.currentPosition > 150L) renderedFor = curId
-            else delay(60)
+            if (player.currentMediaItem?.mediaId == curId && player.currentPosition > 150L) { renderedFor = curId; loadErr = false }
+            else {
+                delay(60)
+                waitedMs += 60
+                // 8s without a single rendered frame: something is stuck even if no error surfaced yet
+                if (waitedMs > 8000 && !loadErr) { loadErr = true; isBuffering = false }
+            }
         }
     }
     // Warm the next clips only after the current one is on screen, so the playing video gets the bandwidth first
@@ -348,14 +377,28 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             // the previous clip's last frame never lingers, no thumbnail, and the spinner
                             // appears only if the wait exceeds ~450 ms so warm swipes show nothing but video
                             Box(Modifier.fillMaxSize().background(Color.Black))
-                            var showLoadSpin by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) { delay(450); showLoadSpin = true }
-                            if (showLoadSpin) {
-                                CircularProgressIndicator(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.align(Alignment.Center).size(38.dp),
-                                    strokeWidth = 3.dp
-                                )
+                            if (loadErr && !pager.isScrollInProgress) {
+                                // Load failed (or 8s without a frame): say so and offer a retry instead of a black screen
+                                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("تعذر تشغيل المقطع", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick = {
+                                        loadErr = false
+                                        retriedFor = null
+                                        renderedFor = null
+                                        isBuffering = true
+                                        player.prepare()
+                                    }) { Text("إعادة المحاولة", color = MaterialTheme.colorScheme.primary) }
+                                }
+                            } else {
+                                var showLoadSpin by remember { mutableStateOf(false) }
+                                LaunchedEffect(Unit) { delay(450); showLoadSpin = true }
+                                if (showLoadSpin) {
+                                    CircularProgressIndicator(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.align(Alignment.Center).size(38.dp),
+                                        strokeWidth = 3.dp
+                                    )
+                                }
                             }
                         }
                         if (isBuffering && renderedFor == v.id) {
