@@ -127,6 +127,8 @@ fun SettingsSheet(prefs: ThemePrefs, onClose: () -> Unit) {
             Text("سياسة الخصوصية", color = androidx.compose.material3.MaterialTheme.colorScheme.primary, fontSize = 15.sp, modifier = Modifier.clickable {
                 uctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://probader671-lab.github.io/mawj-albarq/")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }.padding(vertical = 6.dp))
+            Spacer(Modifier.height(10.dp))
+            Text("رقم النسخة: ${BuildConfig.VERSION_CODE}", color = Color(0xFF8A8F9C), fontSize = 12.sp)
         }
     }
 }
