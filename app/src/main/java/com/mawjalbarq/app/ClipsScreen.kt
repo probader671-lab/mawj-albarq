@@ -101,7 +101,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     val pager = rememberPagerState { videos.size }
     val player = remember {
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 35_000, 250, 500)
+            .setBufferDurationsMs(15_000, 90_000, 250, 500)
             .build()
         ExoPlayer.Builder(ctx)
             .setLoadControl(loadControl)
@@ -113,6 +113,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     var isPlaying by remember { mutableStateOf(true) }
     // id of the video whose first frame has been drawn; until it matches the page, a black cover hides the previous video's last frame
     var renderedFor by remember { mutableStateOf<String?>(null) }
+    // Index in videos[] that playlist slot 0 currently holds; -1 = no playlist built yet.
+    // The sliding 3-item window lets ExoPlayer prebuffer the next clips during playback.
+    var playlistBase by remember { mutableIntStateOf(-1) }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -174,8 +177,22 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     LaunchedEffect(curId) {
         isBuffering = true
         renderedFor = null
-        player.setMediaItem(MediaItem.Builder().setMediaId(curId).setUri(Uri.parse(Media.playUrl(videos[cur].url, videos[cur].duration))).build())
-        player.prepare()
+        fun mediaItem(v: Video) = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()
+        val fastNext = playlistBase + player.currentMediaItemIndex + 1
+        if (playlistBase >= 0 && cur == fastNext && player.currentMediaItemIndex + 1 < player.mediaItemCount) {
+            // The next clip is already prepared and buffered in the playlist window: instant switch,
+            // no prepare, no decoder cold start. Then slide the window forward.
+            player.seekToNextMediaItem()
+            player.removeMediaItem(0)
+            playlistBase += 1
+            videos.getOrNull(playlistBase + 2)?.let { player.addMediaItem(mediaItem(it)) }
+        } else {
+            // Cold start, backward swipe or a jump: rebuild the 3-item window around the current page
+            val window = videos.drop(cur).take(3).map { mediaItem(it) }
+            player.setMediaItems(window, 0, 0L)
+            player.prepare()
+            playlistBase = cur
+        }
         QuranBg.sync(ctx, player, videos[cur].isQuran)
         player.setPlaybackSpeed(speed)
         player.volume = if (muted) 0f else 1f
