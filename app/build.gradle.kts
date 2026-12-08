@@ -15,7 +15,21 @@ android {
     signingConfigs { create("fixed") {
         storeFile = rootProject.file("release.keystore"); storePassword = "mawjalbarq2026"
         keyAlias = "mawj"; keyPassword = "mawjalbarq2026" } }
-    buildTypes { debug { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("fixed") } }
+    buildTypes {
+        debug { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("fixed") }
+        // Release keeps the SAME package id and the SAME fixed keystore, so the in-app updater installs
+        // it over any previous demo build without a signature conflict.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("fixed")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+    // Native libs (TFLite/ML Kit/Media3 codecs) ship per-ABI .so files; x86/x86_64 are emulator-only.
+    // Trimming them shrinks the APK by tens of MB. 32-bit kept for older Honor/entry devices.
+    // -PallAbis keeps x86 too, only used by the CI emulator test; normal builds ship arm only
+    if (!project.hasProperty("allAbis")) { defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
