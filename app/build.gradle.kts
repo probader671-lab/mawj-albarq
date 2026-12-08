@@ -28,7 +28,8 @@ android {
     }
     // Native libs (TFLite/ML Kit/Media3 codecs) ship per-ABI .so files; x86/x86_64 are emulator-only.
     // Trimming them shrinks the APK by tens of MB. 32-bit kept for older Honor/entry devices.
-    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
+    // -PallAbis keeps x86 too, only used by the CI emulator test; normal builds ship arm only
+    if (!project.hasProperty("allAbis")) { defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
