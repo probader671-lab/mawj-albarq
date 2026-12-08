@@ -317,10 +317,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             }
                         )
                         if (renderedFor != v.id) {
+                            // Plain black only until the first frame lands: no thumbnail, and the spinner
+                            // appears only if the wait exceeds ~450 ms so warm swipes show nothing but video
                             Box(Modifier.fillMaxSize().background(Color.Black))
-                            VideoThumb(v, Modifier.fillMaxSize(), if (fillZoom) ContentScale.Crop else ContentScale.Fit)
-                            // Flash-free spinner: only show it when the first frame takes >450 ms, so
-                            // cache-warm swipes never show any loading UI at all
                             var showLoadSpin by remember { mutableStateOf(false) }
                             LaunchedEffect(Unit) { delay(450); showLoadSpin = true }
                             if (showLoadSpin) {
