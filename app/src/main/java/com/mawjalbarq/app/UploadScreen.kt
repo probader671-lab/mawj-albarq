@@ -256,6 +256,7 @@ object UploadJobs {
     private fun toast(c: Context, m: String) { android.widget.Toast.makeText(c, m, android.widget.Toast.LENGTH_LONG).show() }
 
     @Volatile var pending = 0
+    @Volatile var pct = -1   // 0-100 during the upload phase, -1 = indeterminate (compress/AI/moderation)
     private class Job(val src: Uri, val title: String, val desc: String, val meta: Meta, val big: Boolean, val onPub: suspend () -> Unit)
     private var lastJob: Job? = null
     fun retry(ctx: Context) { val j = lastJob ?: return; start(ctx, j.src, j.title, j.desc, j.meta, j.big, j.onPub) }
@@ -285,7 +286,7 @@ object UploadJobs {
         UploadService.start(ctx.applicationContext)
         scope.launch {
             gate.acquire()
-            try { run(ctx, src, title, desc, meta, bigSrc, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending-- }
+            try { run(ctx, src, title, desc, meta, bigSrc, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending--; pct = -1 }
         }
     }
 
@@ -322,10 +323,10 @@ object UploadJobs {
         status = "جارٍ الرفع..."
         if (useArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            iaId = uploadArchive(out, title) { p -> status = "جارٍ الرفع... " + (p * 100).toInt() + "%" }
+            iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt(); status = "جارٍ الرفع... " + pct + "%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
-            r = uploadCloudinary(out) { p -> status = "جارٍ الرفع... " + (p * 100).toInt() + "%" }
+            r = uploadCloudinary(out) { p -> pct = (p * 100).toInt(); status = "جارٍ الرفع... " + pct + "%" }
         }
         val iaThumb = if (iaId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
