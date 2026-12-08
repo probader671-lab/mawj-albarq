@@ -154,7 +154,7 @@ suspend fun signUp(ctx: Context, name: String, email: String, pass: String, pic:
     val j = JSONObject(t)
     if (!j.has("access_token")) return "تحقق من بريدك لتأكيد الحساب"
     App.fromAuth(j); App.name = name.ifBlank { App.name }; App.save()
-    val avatarUrl = uploadImageToCloud(ctx, pic) ?: uploadImageToCloud(ctx, pic)
+    val avatarUrl = uploadImageToCloud(ctx, pic, 512) ?: uploadImageToCloud(ctx, pic, 512)
     if (avatarUrl != null) App.avatar = avatarUrl
     App.save()
     api("PATCH", "/rest/v1/profiles?id=eq.${App.userId}", JSONObject().put("full_name", App.name).apply { if (avatarUrl != null) put("avatar_url", avatarUrl) }.toString())
@@ -189,9 +189,46 @@ fun MultipartBody.Builder.addSig(s: CloudSig): MultipartBody.Builder = this
     .addFormDataPart("api_key", s.apiKey).addFormDataPart("timestamp", s.timestamp)
     .addFormDataPart("signature", s.signature).addFormDataPart("folder", s.folder).addFormDataPart("upload_preset", s.preset)
 
-suspend fun uploadImageToCloud(ctx: Context, uri: android.net.Uri): String? = withContext(Dispatchers.IO) {
+/** Decode a picked image, apply EXIF rotation, downscale so the LONG side is at most maxSide, re-encode JPEG. Null on any failure (decode error, empty output); callers fall back to the original bytes so a compression failure never blocks the upload. Camera photos are 4000px+ and must never go up raw. */
+fun scaledJpeg(ctx: Context, uri: android.net.Uri, maxSide: Int, quality: Int): ByteArray? {
     try {
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+        val cr = ctx.contentResolver
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        var bmp = cr.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val ori = cr.openInputStream(uri)?.use { androidx.exifinterface.media.ExifInterface(it).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL) } ?: androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL
+        val deg = when (ori) {
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (deg != 0f) {
+            val m = android.graphics.Matrix(); m.postRotate(deg)
+            val r = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+            if (r != bmp) bmp.recycle(); bmp = r
+        }
+        val longSide = maxOf(bmp.width, bmp.height)
+        if (longSide > maxSide) {
+            val s = maxSide.toFloat() / longSide
+            val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt().coerceAtLeast(1), (bmp.height * s).toInt().coerceAtLeast(1), true)
+            if (scaled != bmp) bmp.recycle(); bmp = scaled
+        }
+        val out = java.io.ByteArrayOutputStream()
+        if (!bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, quality, out)) return null
+        val bytes = out.toByteArray()
+        bmp.recycle()
+        return if (bytes.isEmpty()) null else bytes
+    } catch (e: Exception) { null }
+}
+
+suspend fun uploadImageToCloud(ctx: Context, uri: android.net.Uri, maxSide: Int = 1600): String? = withContext(Dispatchers.IO) {
+    try {
+        val bytes = scaledJpeg(ctx, uri, maxSide, 85) ?: ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
         val sig = cloudSign("image") ?: return@withContext null
         val body = MultipartBody.Builder().setType(MultipartBody.FORM).addSig(sig)
             .addFormDataPart("file", "a.jpg", bytes.toRequestBody("image/jpeg".toMediaType())).build()
