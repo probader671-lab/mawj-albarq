@@ -333,8 +333,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                 pv.player = null
                             }
                         )
-                        if (renderedFor != v.id) {
-                            // Plain black only until the first frame lands: no thumbnail, and the spinner
+                        if (pager.isScrollInProgress || renderedFor != v.id) {
+                            // Plain black during the swipe transition and until the first frame lands:
+                            // the previous clip's last frame never lingers, no thumbnail, and the spinner
                             // appears only if the wait exceeds ~450 ms so warm swipes show nothing but video
                             Box(Modifier.fillMaxSize().background(Color.Black))
                             var showLoadSpin by remember { mutableStateOf(false) }
@@ -493,6 +494,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                             fontFamily = Cairo,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xAA000000), blurRadius = 6f)),
                                             modifier = Modifier.clickable { creatorId = v.userId }.weight(1f, false)
                                         )
                                         if (v.userId.isNotBlank() && v.userId != App.userId) {
@@ -511,6 +513,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                         }
                                     }
                                     Spacer(Modifier.height(5.dp))
+                                    val shownTitle = v.title.trim().let { if (it.isEmpty() || it == "فيديو") "" else it }
+                                    if (shownTitle.isNotEmpty() || v.desc.isNotBlank()) {
                                     Row(
                                         Modifier
                                             .clip(RoundedCornerShape(8.dp))
@@ -519,15 +523,18 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                             .testTag("clip_title_toggle"),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        if (shownTitle.isNotEmpty()) {
                                         Text(
-                                            v.title,
+                                            shownTitle,
                                             color = Color.White,
                                             fontSize = 13.sp,
                                             fontFamily = Cairo,
                                             maxLines = if (descOpen) 4 else 1,
                                             overflow = TextOverflow.Ellipsis,
+                                            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xAA000000), blurRadius = 5f)),
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        }
                                         if (v.desc.isNotBlank()) {
                                             Spacer(Modifier.width(4.dp))
                                             Icon(
@@ -537,6 +544,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
+                                    }
                                     }
                                     androidx.compose.animation.AnimatedVisibility(visible = descOpen && v.desc.isNotBlank()) {
                                         Text(
@@ -1054,11 +1062,14 @@ private fun Action(
             Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(Color(0x7A0B0F17))
-                .border(0.85.dp, Color(0x33FFFFFF), CircleShape),
+                .background(Color(0x99000000))
+                .border(0.85.dp, Color(0x40FFFFFF), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, tint = tint, modifier = Modifier.size(23.dp).scale(sc.value))
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(23.dp).scale(sc.value).offset(x = 0.dp, y = 1.25.dp))
+                Icon(icon, label, tint = tint, modifier = Modifier.size(23.dp).scale(sc.value))
+            }
         }
         Spacer(Modifier.height(3.dp))
         Text(
