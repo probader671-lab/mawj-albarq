@@ -115,7 +115,16 @@ object ShareVideo {
                 val ok = withContext(Dispatchers.IO) { download(v.url, src) }
                 if (!ok) throw IllegalStateException("download")
                 status = "جاري إضافة العلامة المائية..."
-                val done = withContext(Dispatchers.Default) { true } && exportWithLogo(ctx, src, out)
+                val ph = androidx.media3.transformer.ProgressHolder()
+                val poll = launch {
+                    while (true) {
+                        val tr = transformer
+                        if (tr != null && tr.getProgress(ph) == Transformer.PROGRESS_STATE_AVAILABLE) status = "جاري إضافة العلامة المائية... " + ph.progress + "%"
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
+                val done = exportWithLogo(ctx, src, out)
+                poll.cancel()
                 if (!done) throw IllegalStateException("export")
                 status = null
                 val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", out)
