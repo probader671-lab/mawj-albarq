@@ -20,18 +20,19 @@ class UploadService : Service() {
     private var wl: PowerManager.WakeLock? = null
     private var loop: Job? = null
 
-    private fun notif(text: String): Notification {
+    private fun notif(text: String, pct: Int): Notification {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, "رفع الفيديو", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("موج البرق")
-            .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open).build()
+            .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
+            .setProgress(100, pct, pct < 0).build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "RETRY") UploadJobs.retry(applicationContext)
-        val n = notif("جارٍ رفع الفيديو...")
+        val n = notif("جارٍ رفع الفيديو...", -1)
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(ID, n)
         } catch (e: Exception) { stopSelf(); return START_NOT_STICKY }
@@ -41,7 +42,7 @@ class UploadService : Service() {
         if (loop == null) loop = scope.launch {
             val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             while (UploadJobs.pending > 0) {
-                nm.notify(ID, notif(UploadJobs.status.ifBlank { "جارٍ رفع الفيديو..." }))
+                nm.notify(ID, notif(UploadJobs.status.ifBlank { "جارٍ رفع الفيديو..." }, UploadJobs.pct))
                 delay(1500)
             }
             stopSelf()
