@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -474,6 +475,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .background(Color(0xFF0A0D13))
                         .pointerInput(v.id, hidden, isCurrentPage) {
                             detectTapGestures(
@@ -509,7 +511,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     this.player = slot.player
                                 }
                             },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().clipToBounds(),
                             update = { pv ->
                                 if (pv.player !== slot.player) pv.player = slot.player
                                 if (pv.resizeMode != targetMode) pv.resizeMode = targetMode
