@@ -298,7 +298,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         other.player.playWhenReady = false
         other.player.volume = 0f
 
-        val curItem = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()
+        val curItem = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).setMimeType(Media.mime(v.url)).build()
         if (activeSlot.assignedId != v.id) {
             activeSlot.assignedId = v.id
             activeSlot.renderedId = null
@@ -368,7 +368,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
             standby.player.playWhenReady = false
             standby.player.volume = 0f
             standby.player.setMediaItem(
-                MediaItem.Builder().setMediaId(nextV.id).setUri(Uri.parse(Media.playUrl(nextV.url, nextV.duration))).build()
+                MediaItem.Builder().setMediaId(nextV.id).setUri(Uri.parse(Media.playUrl(nextV.url, nextV.duration))).setMimeType(Media.mime(nextV.url)).build()
             )
             standby.player.prepare()
         }
