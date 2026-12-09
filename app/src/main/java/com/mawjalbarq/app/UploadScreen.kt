@@ -147,6 +147,50 @@ suspend fun uploadArchive(f: File, title: String, onProgress: (Float) -> Unit): 
     } catch (e: Exception) { null }
 }
 
+/** Test mode: upload to vcdn.me through the vcdn-upload Edge Function (it holds the key). Returns the video id, or null. */
+suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): String? = withContext(Dispatchers.IO) {
+    try {
+        val total = f.length()
+        if (total <= 0 || total > 100L * 1024 * 1024) return@withContext null
+        val client = http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
+        fun call(action: String, body: okhttp3.RequestBody, uploadId: String? = null): JSONObject? {
+            val b = Request.Builder().url(Cfg.URL + "/functions/v1/vcdn-upload?a=" + action).post(body)
+                .header("apikey", Cfg.ANON).header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
+            if (uploadId != null) b.header("x-upload-id", uploadId)
+            repeat(3) { n ->
+                try {
+                    client.newCall(b.build()).execute().use { r ->
+                        if (r.code in 200..299) return JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
+                        if (r.code in 400..499 && r.code != 408 && r.code != 429) return null
+                        if (r.code == 429) return null
+                    }
+                } catch (_: java.io.IOException) {}
+                if (n < 2) Thread.sleep(2000)
+            }
+            return null
+        }
+        val init = call("init", JSONObject().put("filename", "video.mp4").put("size", total).put("title", title.filter { it.code in 32..126 }.ifBlank { "Mawj Al-Barq video" }.take(100)).toString().toRequestBody("application/json".toMediaType())) ?: return@withContext null
+        val uid = init.optString("uploadId"); val vid = init.optString("videoId")
+        if (uid.isBlank() || vid.isBlank()) return@withContext null
+        val chunk = 6 * 1024 * 1024
+        var sent = 0L
+        f.inputStream().use { ins ->
+            val buf = ByteArray(chunk)
+            while (sent < total) {
+                var n = 0
+                while (n < chunk) { val k = ins.read(buf, n, chunk - n); if (k < 0) break; n += k }
+                if (n <= 0) break
+                call("chunk", buf.copyOf(n).toRequestBody("application/octet-stream".toMediaType()), uid) ?: return@withContext null
+                sent += n; onProgress(sent.toFloat() / total)
+            }
+        }
+        if (sent != total) return@withContext null
+        val done = call("complete", JSONObject().put("uploadId", uid).toString().toRequestBody("application/json".toMediaType())) ?: return@withContext null
+        if (done.optString("status") != "ready") return@withContext null
+        vid
+    } catch (e: Exception) { null }
+}
+
 /** Small JPEG frame to Cloudinary (image) so archive.org videos have a thumbnail right away. */
 private suspend fun uploadThumb(f: File): String? = withContext(Dispatchers.IO) {
     try {
@@ -379,7 +423,13 @@ object UploadJobs {
         stage = UploadStage.UPLOADING
         pct = 0
         status = "جارٍ رفع الفيديو... 0%"
-        if (useArchive) {
+        var vcdnId: String? = null
+        if (VcdnMode.on) {
+            val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
+            if (out.length() > 100L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"); return }
+            vcdnId = uploadVcdn(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
+            if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
+        } else if (useArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
             iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
@@ -394,14 +444,14 @@ object UploadJobs {
                 if (iaId != null) r = JSONObject().put("width", om2.w).put("height", om2.h).put("duration", om2.durMs / 1000.0).put("bytes", out.length())
             }
         }
-        val iaThumb = if (iaId != null) uploadThumb(out) else null
+        val iaThumb = if (iaId != null || vcdnId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
         if (!keepForDeep) out.delete()
         if (r == null) { status = ""; fail(ctx, "فشل الرفع، تحقق من الاتصال"); return }
         stage = UploadStage.PUBLISHING
         pct = -1
         status = "جارٍ نشر المقطع وإضافته للقائمة..."
-        val pid = if (iaId != null) iaId else r.getString("public_id")
+        val pid = vcdnId ?: iaId ?: r.getString("public_id")
         val w = r.optInt("width"); val h = r.optInt("height")
         val labels = LinkedHashSet<String>()
         labels += ai.labels
@@ -409,9 +459,9 @@ object UploadJobs {
         if (mod.quranLikely) labels += "quran"
         if (mod.musicMax >= cfg.musicWindowP) labels += "music"
         val body = JSONObject().put("user_id", App.userId).put("title", title.trim().take(120)).put("description", desc.take(300))
-            .put("video_url", if (iaId != null) "https://archive.org/download/$iaId/video.mp4" else r.getString("secure_url"))
-            .put("thumbnail_url", if (iaId != null) (iaThumb ?: "https://archive.org/services/img/$iaId") else "https://res.cloudinary.com/${Cfg.CLOUD}/video/upload/so_0/$pid.jpg")
-            .put("storage_type", if (iaId != null) "archive" else "cloudinary").put("media_public_id", pid).put("mime_type", "video/mp4")
+            .put("video_url", if (vcdnId != null) "https://embed.vcdn.me/api/bff/playback/$vcdnId" else if (iaId != null) "https://archive.org/download/$iaId/video.mp4" else r.getString("secure_url"))
+            .put("thumbnail_url", if (vcdnId != null) iaThumb else if (iaId != null) (iaThumb ?: "https://archive.org/services/img/$iaId") else "https://res.cloudinary.com/${Cfg.CLOUD}/video/upload/so_0/$pid.jpg")
+            .put("storage_type", if (vcdnId != null) "vcdn" else if (iaId != null) "archive" else "cloudinary").put("media_public_id", pid).put("mime_type", "video/mp4")
             .put("size_bytes", r.optLong("bytes")).put("duration", Math.round(r.optDouble("duration", 0.0)).toInt())
             .put("width", w).put("height", h).put("is_vertical", h > w).put("is_short", r.optDouble("duration", 0.0) <= 90.0)
             .put("status", if (verdict == Verdict.REVIEW) "pending_review" else "ready")
