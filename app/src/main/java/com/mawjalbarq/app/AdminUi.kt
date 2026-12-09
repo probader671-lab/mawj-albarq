@@ -95,24 +95,32 @@ fun AdminVideoBar(v: Video, onRemoved: () -> Unit) {
     }
 }
 
-/** Admin actions for one comment: small delete icon and small ban icon, no text lines. */
+/** Actions for one comment: report flag (everyone, not on own comments) plus small delete and ban icons for admins. */
 @Composable
 fun AdminCommentBar(c: Comment, onDeleted: () -> Unit) {
-    if (!Notifs.isAdmin) return
     var action by remember { mutableIntStateOf(0) }
     val err = MaterialTheme.colorScheme.error
+    val isAdmin = Notifs.isAdmin
+    val canReport = c.userId != App.userId
+    if (!isAdmin && !canReport) return
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        IconButton(onClick = { action = 1 }, modifier = Modifier.size(30.dp)) {
-            Icon(Icons.Filled.DeleteOutline, "حذف التعليق", tint = err, modifier = Modifier.size(18.dp))
+        if (canReport) IconButton(onClick = { action = 3 }, modifier = Modifier.size(30.dp)) {
+            Icon(Icons.Filled.Flag, "إبلاغ عن التعليق", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
         }
-        if (c.userId.isNotBlank() && c.userId != App.userId)
-            IconButton(onClick = { action = 2 }, modifier = Modifier.size(30.dp)) {
-                Icon(Icons.Filled.Block, "حظر المعلّق", tint = err, modifier = Modifier.size(18.dp))
+        if (isAdmin) {
+            IconButton(onClick = { action = 1 }, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Filled.DeleteOutline, "حذف التعليق", tint = err, modifier = Modifier.size(18.dp))
             }
+            if (c.userId.isNotBlank() && c.userId != App.userId)
+                IconButton(onClick = { action = 2 }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Filled.Block, "حظر المعلّق", tint = err, modifier = Modifier.size(18.dp))
+                }
+        }
     }
     when (action) {
         1 -> AdminConfirmDialog("حذف التعليق", "حذف هذا التعليق؟", { AdminApi.deleteComment(c.id) }, onDeleted) { action = 0 }
         2 -> AdminBanDialog(c.author, c.userId, "admin: comment", onDeleted) { action = 0 }
+        3 -> ReportSheet("comment", c.id) { action = 0 }
     }
 }
 
