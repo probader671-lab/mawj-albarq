@@ -10,13 +10,22 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = System.getenv("BUILD_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "v" + (System.getenv("BUILD_VERSION_CODE") ?: "0")
+        versionName = "1.0." + (System.getenv("BUILD_VERSION_CODE") ?: "0")
     }
-    signingConfigs { create("fixed") {
-        storeFile = rootProject.file("release.keystore"); storePassword = "mawjalbarq2026"
-        keyAlias = "mawj"; keyPassword = "mawjalbarq2026" } }
+    signingConfigs {
+        create("fixed") {
+            storeFile = rootProject.file("release.keystore"); storePassword = "mawjalbarq2026"
+            keyAlias = "mawj"; keyPassword = "mawjalbarq2026"
+        }
+        create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes {
-        debug { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("fixed") }
+        debug { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debugConfig") }
         // Release keeps the SAME package id and the SAME fixed keystore, so the in-app updater installs
         // it over any previous demo build without a signature conflict.
         release {
@@ -24,12 +33,9 @@ android {
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("fixed")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (!project.hasProperty("allAbis")) { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
         }
     }
-    // Native libs (TFLite/ML Kit/Media3 codecs) ship per-ABI .so files; x86/x86_64 are emulator-only.
-    // Trimming them shrinks the APK by tens of MB. 32-bit kept for older Honor/entry devices.
-    // -PallAbis keeps x86 too, only used by the CI emulator test; normal builds ship arm only
-    if (!project.hasProperty("allAbis")) { defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }

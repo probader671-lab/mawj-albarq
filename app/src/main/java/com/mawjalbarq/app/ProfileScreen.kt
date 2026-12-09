@@ -83,8 +83,6 @@ fun ProfileScreen(prefs: ThemePrefs, onOpenFeed: () -> Unit = {}, onSuggestions:
             Spacer(Modifier.width(6.dp))
             Text("لوحة الاقتراحات")
         }
-        Spacer(Modifier.height(8.dp))
-        VersionLine()
 
     }
 }

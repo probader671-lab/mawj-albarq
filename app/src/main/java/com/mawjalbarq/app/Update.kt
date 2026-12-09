@@ -4,7 +4,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -67,48 +66,28 @@ private fun isDebugSigned(ctx: android.content.Context): Boolean = try {
     cert?.subjectX500Principal?.name?.contains("Android Debug", ignoreCase = true) == true
 } catch (_: Exception) { BuildConfig.DEBUG }
 
-object UpdateState {
-    val infoState = mutableStateOf<Pair<Int, String>?>(null)
-    val latestState = mutableIntStateOf(0)
-}
-
-/** Small line for the profile page: current version, and an update button when a newer one is published. */
-@Composable
-fun VersionLine() {
-    val cur = BuildConfig.VERSION_CODE
-    val lat = UpdateState.latestState.intValue
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        if (lat > cur) {
-            Text("يتوفر تحديث: v$lat (نسختك v$cur)", fontSize = 12.sp, fontFamily = Cairo, color = MaterialTheme.colorScheme.primary)
-            TextButton(onClick = { UpdateState.infoState.value = lat to APK }) { Text("تحديث", fontFamily = Cairo, fontSize = 12.sp) }
-        } else {
-            Text("الإصدار v$cur" + if (lat == cur) " - محدّث" else "", fontSize = 12.sp, fontFamily = Cairo, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
 @Composable
 fun UpdatePrompt() {
     val ctx = LocalContext.current
     if (remember { isDebugSigned(ctx) }) return
     val scope = rememberCoroutineScope()
-    var info by UpdateState.infoState
+    var info by remember { mutableStateOf<Pair<Int, String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
     var err by remember { mutableStateOf(false) }
     val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !busy) scope.launch { latest()?.let { UpdateState.latestState.intValue = it.first; if (it.first > BuildConfig.VERSION_CODE) info = it } }
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && !busy) scope.launch { latest()?.let { if (it.first > BuildConfig.VERSION_CODE) info = it } }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
     info?.let { (newCode, url) ->
         AlertDialog(onDismissRequest = { if (!busy) info = null },
-            title = { Text("تحديث جديد: v$newCode") },
+            title = { Text("تحديث جديد") },
             text = { Column {
-                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "نسختك الحالية v${BuildConfig.VERSION_CODE} وتوجد نسخة أحدث v$newCode. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.\nالنسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
+                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "توجد نسخة أحدث من موج البرق. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.\nالنسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
                 if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
             } },
             confirmButton = { TextButton(enabled = !busy, onClick = {
