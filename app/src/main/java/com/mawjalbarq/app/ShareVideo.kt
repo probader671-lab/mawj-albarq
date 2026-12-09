@@ -70,33 +70,39 @@ private fun buildBadge(ctx: Context, logo: Bitmap, minSide: Int): Bitmap {
 }
 
 private class MovingLogoOverlay(private val w: Int, private val h: Int, private val badge: Bitmap) : BitmapOverlay() {
-    private val frames = arrayOf(Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888), Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888))
-    private var flip = 0
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    // The badge bitmap is tiny and static. Only its position and opacity change per frame, through overlay
+    // settings handled on the GPU. (Before, a full-size frame bitmap was cleared, redrawn and re-uploaded for
+    // every video frame on the CPU, which was the main reason sharing took over a minute.)
+    private val halfX = (badge.width / 2f) / w
+    private val halfY = (badge.height / 2f) / h
 
-    override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        flip = 1 - flip   // alternate two bitmaps so the texture is refreshed every frame
-        val bmp = frames[flip]
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = badge
+
+    override fun getOverlaySettings(presentationTimeUs: Long): androidx.media3.effect.OverlaySettings {
         val t = presentationTimeUs / 1_000_000.0
-        val c = Canvas(bmp)
-        c.drawColor(0, PorterDuff.Mode.CLEAR)
-        val x = ((w - badge.width) * (0.5 + 0.5 * sin(t * 0.55))).toFloat()
-        val y = ((h - badge.height) * (0.5 + 0.5 * sin(t * 0.4 + 1.3))).toFloat()
-        paint.alpha = (205 + 25 * sin(t * 1.6)).roundToInt().coerceIn(150, 240)   // about 80-90% opacity, gently pulsing
-        c.drawBitmap(badge, x, y, paint)
-        return bmp
+        val fx = halfX + (1f - 2f * halfX) * (0.5 + 0.5 * sin(t * 0.55)).toFloat()
+        val fy = halfY + (1f - 2f * halfY) * (0.5 + 0.5 * sin(t * 0.4 + 1.3)).toFloat()
+        val alpha = ((205 + 25 * sin(t * 1.6)).coerceIn(150.0, 240.0) / 255.0).toFloat()
+        return androidx.media3.effect.OverlaySettings.Builder()
+            .setBackgroundFrameAnchor(2f * fx - 1f, 1f - 2f * fy)
+            .setOverlayFrameAnchor(0f, 0f)
+            .setAlphaScale(alpha)
+            .build()
     }
 }
 
 object ShareVideo {
     var status by mutableStateOf<String?>(null)
         private set
+    /** 0..1 while a step reports real progress, null when the step has no measurable progress. */
+    var progress by mutableStateOf<Float?>(null)
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     private var transformer: Transformer? = null
 
     fun cancel() {
-        job?.cancel(); transformer?.cancel(); transformer = null; status = null
+        job?.cancel(); transformer?.cancel(); transformer = null; status = null; progress = null
     }
 
     private fun linkShare(ctx: Context, v: Video) {
@@ -106,27 +112,29 @@ object ShareVideo {
 
     fun share(ctx: Context, v: Video) {
         if (status != null) return
-        status = "جاري تنزيل الفيديو..."
+        status = "جاري تجهيز الفيديو للمشاركة..."
+        progress = null
         job = scope.launch {
             val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val src = File(dir, "src.mp4"); val out = File(dir, "mawj_${v.id.take(8)}.mp4")
             try {
-                val ok = withContext(Dispatchers.IO) { download(v.url, src) }
+                val ok = withContext(Dispatchers.IO) { download(v.url, src) { p -> progress = p; status = "جاري تنزيل الفيديو... " + (p * 100).toInt() + "%" } }
                 if (!ok) throw IllegalStateException("download")
                 status = "جاري إضافة العلامة المائية..."
+                progress = 0f
                 val ph = androidx.media3.transformer.ProgressHolder()
                 val poll = launch {
                     while (true) {
                         val tr = transformer
-                        if (tr != null && tr.getProgress(ph) == Transformer.PROGRESS_STATE_AVAILABLE) status = "جاري إضافة العلامة المائية... " + ph.progress + "%"
+                        if (tr != null && tr.getProgress(ph) == Transformer.PROGRESS_STATE_AVAILABLE) { status = "جاري إضافة العلامة المائية... " + ph.progress + "%"; progress = ph.progress / 100f }
                         kotlinx.coroutines.delay(500)
                     }
                 }
                 val done = exportWithLogo(ctx, src, out)
                 poll.cancel()
                 if (!done) throw IllegalStateException("export")
-                status = null
+                status = null; progress = null
                 val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", out)
                 val i = Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri)
                     .putExtra(Intent.EXTRA_TEXT, "${v.title} - موج البرق")
@@ -135,19 +143,27 @@ object ShareVideo {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                status = null
+                status = null; progress = null
                 Toast.makeText(ctx, "تعذر تجهيز الفيديو، تتم مشاركة الرابط", Toast.LENGTH_SHORT).show()
                 linkShare(ctx, v)
             } finally {
-                src.delete(); status = null
+                src.delete(); status = null; progress = null
             }
         }
     }
 
-    private fun download(url: String, f: File): Boolean = try {
+    private fun download(url: String, f: File, onProgress: (Float) -> Unit): Boolean = try {
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) return false
-            r.body!!.byteStream().use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+            val total = r.body!!.contentLength()
+            r.body!!.byteStream().use { i -> f.outputStream().use { o ->
+                val buf = ByteArray(64 * 1024); var done = 0L; var lastPct = -1
+                while (true) {
+                    val n = i.read(buf); if (n < 0) break
+                    o.write(buf, 0, n); done += n
+                    if (total > 0) { val pct = (done * 100 / total).toInt(); if (pct != lastPct) { lastPct = pct; onProgress(pct / 100f) } }
+                }
+            } }
             true
         }
     } catch (e: Exception) { false }
@@ -166,7 +182,7 @@ object ShareVideo {
                 } finally { r.release() }
                 if (w <= 0 || h <= 0) { if (cont.isActive) cont.resume(false); return@post }
                 // same size cap as uploads, then draw the overlay at the final size
-                val limit = if (h > w) 1280 else 720
+                val limit = if (h > w) 960 else 540
                 if (h > limit) { val s = limit.toFloat() / h; w = (w * s).roundToInt(); h = limit }
                 w = w and 1.inv(); h = h and 1.inv()
                 val logo = BitmapFactory.decodeResource(ctx.resources, R.drawable.logo_mark)
@@ -198,7 +214,9 @@ fun ShareProgressHost() {
             Modifier.fillMaxWidth().padding(24.dp).background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            CircularProgressIndicator()
+            val pr = ShareVideo.progress
+            if (pr != null) LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth())
+            else CircularProgressIndicator()
             Spacer(Modifier.height(14.dp))
             Text(s, color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontFamily = Cairo)
             Spacer(Modifier.height(12.dp))
