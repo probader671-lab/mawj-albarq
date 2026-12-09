@@ -106,10 +106,30 @@ object MediaCache {
         StandaloneDatabaseProvider(ctx.applicationContext)
     ).also { cache = it }
 
-    fun factory(ctx: Context): CacheDataSource.Factory = CacheDataSource.Factory()
+    fun cacheFactory(ctx: Context): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache(ctx))
         .setUpstreamDataSourceFactory(DefaultDataSource.Factory(ctx.applicationContext))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+    /** Normal media goes through the disk cache; vcdn.me playlists carry short-lived tokens, so they bypass it. */
+    fun factory(ctx: Context): DataSource.Factory {
+        val cached = cacheFactory(ctx)
+        val plain = DefaultDataSource.Factory(ctx.applicationContext)
+        return DataSource.Factory { RoutingDataSource(cached.createDataSource(), plain.createDataSource()) }
+    }
+
+    private class RoutingDataSource(private val cached: DataSource, private val plain: DataSource) : DataSource {
+        private var cur: DataSource = cached
+        override fun addTransferListener(l: androidx.media3.datasource.TransferListener) { cached.addTransferListener(l); plain.addTransferListener(l) }
+        override fun open(dataSpec: DataSpec): Long {
+            cur = if (dataSpec.uri.host?.endsWith("vcdn.me") == true) plain else cached
+            return cur.open(dataSpec)
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int = cur.read(buffer, offset, length)
+        override fun getUri(): Uri? = cur.uri
+        override fun getResponseHeaders(): Map<String, List<String>> = cur.responseHeaders
+        override fun close() { cur.close() }
+    }
 
     /** Fire-and-forget background pre-fetch that avoids restarting if the same queue is already running. */
     fun launchSmartPrefetch(
@@ -146,7 +166,7 @@ object MediaCache {
         ensureLoaded(appCtx)
 
         val upcoming = videos.drop((currentIndex + 1).coerceAtLeast(0))
-            .filter { it.url.startsWith("http") }
+            .filter { it.url.startsWith("http") && !Media.isVcdn(it.url) }
             .take(lookahead)
         if (upcoming.isEmpty()) return@withContext
 
@@ -160,7 +180,7 @@ object MediaCache {
             upcoming = upcoming
         )
 
-        val dataSourceFactory = factory(appCtx)
+        val dataSourceFactory = cacheFactory(appCtx)
         val diskCache = cache(appCtx)
 
         // Pass 1: Lightweight fast-start on +1..+3 (resumes from partial bytes if present)
