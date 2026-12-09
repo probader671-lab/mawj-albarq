@@ -141,12 +141,20 @@ fun SettingsSheet(prefs: ThemePrefs, onClose: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(14.dp))
+            androidx.compose.material3.Button(
+                onClick = { onClose(); OnboardingGuide.fullGuideOpen = true },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_complete_guide")
+            ) {
+                Text("نظام التعليم والإرشاد الشامل (21 قسماً)", fontFamily = Cairo, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(8.dp))
             androidx.compose.material3.OutlinedButton(
                 onClick = { onClose(); OnboardingGuide.replay() },
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("settings_replay_guide")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_replay_guide")
             ) {
-                Text("جولة تعليم التطبيق", fontFamily = Cairo)
+                Text("جولة تعليم التطبيق المرئية", fontFamily = Cairo)
             }
             if (App.loggedIn) {
                 Spacer(Modifier.height(10.dp))

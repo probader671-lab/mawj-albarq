@@ -237,6 +237,28 @@ fun AppRoot(prefs: ThemePrefs) {
             if (games) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { GamesScreen { games = false } }
             if (suggestions) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { SuggestionsScreen { suggestions = false } }
             Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
+            if (OnboardingGuide.fullGuideOpen) {
+                CompleteGuideScreen(
+                    onBack = { OnboardingGuide.fullGuideOpen = false },
+                    onJump = { target ->
+                        OnboardingGuide.fullGuideOpen = false
+                        when (target) {
+                            GuideJumpTarget.HOME -> { sel = 0; notifs = false; suggestions = false; Ui.barVisible = true }
+                            GuideJumpTarget.CLIPS -> { sel = 1; notifs = false; suggestions = false; Ui.barVisible = true }
+                            GuideJumpTarget.UPLOAD -> { sel = 2; notifs = false; suggestions = false; Ui.barVisible = true }
+                            GuideJumpTarget.POSTS -> { sel = 3; notifs = false; suggestions = false; Ui.barVisible = true }
+                            GuideJumpTarget.PROFILE -> { sel = 4; notifs = false; suggestions = false; Ui.barVisible = true }
+                            GuideJumpTarget.NOTIFICATIONS -> { notifs = true; suggestions = false }
+                            GuideJumpTarget.SUGGESTIONS -> { suggestions = true; notifs = false }
+                            GuideJumpTarget.START_VISUAL_TOUR -> {
+                                notifs = false
+                                suggestions = false
+                                OnboardingGuide.replay()
+                            }
+                        }
+                    }
+                )
+            }
             OnboardingOverlay(
                 onSelectTab = { sel = it },
                 onOpenSuggestions = { suggestions = true },

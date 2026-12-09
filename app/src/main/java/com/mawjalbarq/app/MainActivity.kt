@@ -15,7 +15,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         syncPhoneStatusBar()
-        App.init(applicationContext); Media.init(applicationContext); ProfileCache.init(applicationContext); HomePrefs.init(applicationContext); NavPrefs.init(applicationContext); OnboardingGuide.init(applicationContext)
+        App.init(applicationContext); Media.init(applicationContext); ProfileCache.init(applicationContext); HomePrefs.init(applicationContext); NavPrefs.init(applicationContext); OnboardingGuide.init(applicationContext); GuideProgress.init(applicationContext)
         Feed.init(applicationContext)
         PushWorker.ensureChannel(applicationContext); PushWorker.schedule(applicationContext)
         handleNotifIntent(intent)

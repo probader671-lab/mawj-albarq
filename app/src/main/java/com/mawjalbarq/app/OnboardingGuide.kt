@@ -62,6 +62,7 @@ object OnboardingGuide {
     private var sp: SharedPreferences? = null
     var active by mutableStateOf(false)
     var step by mutableIntStateOf(0)
+    var fullGuideOpen by mutableStateOf(false)
 
     fun init(ctx: Context) {
         sp = ctx.applicationContext.getSharedPreferences("onboarding", Context.MODE_PRIVATE)
@@ -176,13 +177,24 @@ fun OnboardingOverlay(
             OnboardingStage(
                 id = "interact",
                 title = "التفاعل والمجتمع والمحفوظات",
-                body = "تفاعل مع الفيديوهات والمنشورات بالإعجاب والتعليق والمشاركة في الكليبس والمقاطع الطويلة، واحفظ المفضلة في قسم (المحفوظات) في أي وقت.",
+                body = "تفاعل مع الفيديوهات والمنشورات بالإعجاب والتعليق (مع الحمامة والطائرة النفاثة!) والمشاركة في الكليبس والمقاطع الطويلة، واحفظ المفضلة في قسم (المحفوظات) في أي وقت.",
                 icon = Icons.Filled.Favorite,
                 accent = Color(0xFFFF3B5C),
                 tabIndex = 3,
                 pointer = GuidePointerTarget.BOTTOM_TAB_3,
                 hints = listOf("إعجاب وتعليق", "تبويب المنشورات", "المحفوظات"),
                 actionLabel = null
+            ),
+            OnboardingStage(
+                id = "modes_hidden",
+                title = "الإعدادات والبحث والخيارات المخفية",
+                body = "اسحب الحافة اليمنى لضبط الصوت، واضغط مطولاً لتكبير البانر أو تسريع المقطع، واستكشف أنماط العرض الـ4 في المقاطع والإعدادات من الترس في حسابي.",
+                icon = Icons.Filled.AutoAwesome,
+                accent = Color(0xFF06D4D4),
+                tabIndex = 4,
+                pointer = GuidePointerTarget.BOTTOM_TAB_4,
+                hints = listOf("خيارات مخفية", "الوضع الداكن/الفاتح", "21 قسماً تعليمياً"),
+                actionLabel = "فتح الدليل الشامل (21 قسماً)"
             )
         )
     }
@@ -329,8 +341,24 @@ fun OnboardingOverlay(
                         )
                         Spacer(Modifier.weight(1f))
                         TextButton(
+                            onClick = {
+                                OnboardingGuide.dismiss()
+                                OnboardingGuide.fullGuideOpen = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.heightIn(min = 40.dp).testTag("onboarding_open_full_guide")
+                        ) {
+                            Text(
+                                "الدليل الشامل",
+                                color = cur.accent,
+                                fontFamily = Cairo,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        TextButton(
                             onClick = { OnboardingGuide.dismiss() },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                             modifier = Modifier.heightIn(min = 40.dp).testTag("onboarding_skip_all")
                         ) {
                             Text(
@@ -460,6 +488,10 @@ fun OnboardingOverlay(
                                             "publish" -> {
                                                 onSelectTab(2)
                                                 OnboardingGuide.dismiss()
+                                            }
+                                            "modes_hidden" -> {
+                                                OnboardingGuide.dismiss()
+                                                OnboardingGuide.fullGuideOpen = true
                                             }
                                         }
                                     },

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -92,17 +93,34 @@ fun ProfileScreen(prefs: ThemePrefs, onOpenFeed: () -> Unit = {}, onSuggestions:
             if (edit) EditProfileSheet(d) { ok -> edit = false; if (ok) scope.launch { me = App.userId?.let { loadProfile(it) } } }
         } ?: Text(App.name, color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontFamily = Cairo)
         Spacer(Modifier.height(4.dp))
-        CompactProfileAction(
-            label = "لوحة الاقتراحات",
-            icon = Icons.Filled.Lightbulb,
-            bg = LampYellow.copy(alpha = if (Pal.isDark) 0.13f else 0.16f),
-            border = LampYellow.copy(alpha = if (Pal.isDark) 0.42f else 0.55f),
-            iconTint = LampYellowInk,
-            textColor = Ink,
-            testTagName = "profile_suggestions_button",
-            modifier = Modifier.padding(horizontal = 4.dp).widthIn(max = 180.dp),
-            onClick = onSuggestions
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CompactProfileAction(
+                label = "لوحة الاقتراحات",
+                icon = Icons.Filled.Lightbulb,
+                bg = LampYellow.copy(alpha = if (Pal.isDark) 0.13f else 0.16f),
+                border = LampYellow.copy(alpha = if (Pal.isDark) 0.42f else 0.55f),
+                iconTint = LampYellowInk,
+                textColor = Ink,
+                testTagName = "profile_suggestions_button",
+                modifier = Modifier.weight(1f),
+                onClick = onSuggestions
+            )
+            CompactProfileAction(
+                label = "الدليل الشامل",
+                icon = Icons.Filled.MenuBook,
+                bg = MaterialTheme.colorScheme.primary.copy(alpha = if (Pal.isDark) 0.14f else 0.10f),
+                border = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+                iconTint = MaterialTheme.colorScheme.primary,
+                textColor = Ink,
+                testTagName = "profile_complete_guide_button",
+                modifier = Modifier.weight(1f),
+                onClick = { OnboardingGuide.fullGuideOpen = true }
+            )
+        }
     }
 }
 
