@@ -1,6 +1,7 @@
 package com.mawjalbarq.app
 
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import android.content.Context
@@ -8,6 +9,20 @@ import android.net.ConnectivityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+
+/** Test mode (off by default): the app shows and publishes only videos hosted on vcdn.me. */
+object VcdnMode {
+    var on by mutableStateOf(false)
+        private set
+    private var sp: android.content.SharedPreferences? = null
+    fun init(ctx: Context) {
+        sp = ctx.applicationContext.getSharedPreferences("media", Context.MODE_PRIVATE)
+        on = sp?.getBoolean("vcdn_test", false) ?: false
+    }
+    fun set(b: Boolean) { on = b; sp?.edit()?.putBoolean("vcdn_test", b)?.apply() }
+    /** Query filter: vcdn videos only in test mode, never in normal mode. */
+    fun filter(): String = if (on) "&storage_type=eq.vcdn" else "&storage_type=neq.vcdn"
+}
 
 /** Delivery URLs for Cloudinary media. Non-Cloudinary URLs pass through unchanged. */
 object Media {
@@ -23,6 +38,9 @@ object Media {
         dataSaver = false
     }
     fun setSaver(b: Boolean) { dataSaver = false }
+    fun isVcdn(u: String) = u.startsWith("https://embed.vcdn.me/")
+    /** vcdn play address answers with an HLS playlist but has no .m3u8 ending, so say so. */
+    fun mime(u: String): String? = if (isVcdn(u)) MimeTypes.APPLICATION_M3U8 else null
     private fun width(): Int = 480   // only used when the data saver is on
 
     private const val VID = "/video/upload/"
@@ -32,7 +50,7 @@ object Media {
     fun playUrl(u: String, durationSec: Int = 0): String =
         // Original file as uploaded (already compressed on the phone). Cloudinary HLS (sp_auto) costs 8 transformation
         // credits per video second, so it is no longer used. Data saver still asks for a cached 480p copy.
-        if (dataSaver) smallMp4(u) else mp4Url(u)
+        if (isVcdn(u)) u else if (dataSaver) smallMp4(u) else mp4Url(u)
 
     /** Cloudinary-made H.264 MP4 at 480p/720p (cached after the first request); non-Cloudinary URLs unchanged. */
     private fun smallMp4(u: String): String {
