@@ -75,12 +75,14 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var moreN by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var showReports by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("all") }
     val permTick = PermissionHub.notifGrantVersion
     val notifGranted = remember(permTick) { PermissionHub.hasNotificationPermission(ctx) }
 
     LaunchedEffect(Unit) { Notifs.checkAdmin() }
     if (showQueue) { ModerationQueueScreen { showQueue = false }; return }
+    if (showReports) { ReportsInboxScreen { showReports = false }; return }
     LaunchedEffect(Unit) { val r = Notifs.load(); if (r == null) failed = true else { list = r; moreN = r.size >= Notifs.PAGE }; Notifs.markAllRead() }
 
     Column(
@@ -109,6 +111,7 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
                 Icon(Icons.Filled.Refresh, "تحديث", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (Notifs.isAdmin) TextButton(onClick = { showQueue = true }) { Text("المراجعة", fontFamily = Cairo) }
+            if (Notifs.isAdmin) TextButton(onClick = { showReports = true }) { Text("البلاغات", fontFamily = Cairo) }
         }
 
         if (!notifGranted) {
