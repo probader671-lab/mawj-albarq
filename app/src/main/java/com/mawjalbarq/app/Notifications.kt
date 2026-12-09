@@ -20,8 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -67,32 +69,118 @@ object Notifs {
 
 @Composable
 fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf<List<Notif>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var moreN by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("all") }
+    val permTick = PermissionHub.notifGrantVersion
+    val notifGranted = remember(permTick) { PermissionHub.hasNotificationPermission(ctx) }
+
     LaunchedEffect(Unit) { Notifs.checkAdmin() }
     if (showQueue) { ModerationQueueScreen { showQueue = false }; return }
     LaunchedEffect(Unit) { val r = Notifs.load(); if (r == null) failed = true else { list = r; moreN = r.size >= Notifs.PAGE }; Notifs.markAllRead() }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Ink) }
-            Text("الإشعارات", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo, modifier = Modifier.weight(1f))
-            if (Notifs.isAdmin) TextButton(onClick = { showQueue = true }) { Text("المراجعة") }
-        }
-        val l = list
-        when {
-            !App.loggedIn -> Text("سجّل الدخول لرؤية الإشعارات", color = Color.Gray)
-            failed -> Text("تعذر تحميل الإشعارات", color = Color.Gray)
-            l == null -> ListSkeleton()
-            l.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 80.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Filled.Notifications, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(48.dp))
-                Spacer(Modifier.height(10.dp))
-                Text("لا توجد إشعارات بعد", color = Ink, fontFamily = Cairo, fontSize = 16.sp)
-                Text("سنخبرك هنا بالإعجابات والتعليقات والمتابعين", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("notifs_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Ink)
             }
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                items(l, key = { it.id }) { n ->
+            Text("الإشعارات", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo, modifier = Modifier.weight(1f))
+            IconButton(
+                onClick = {
+                    scope.launch {
+                        failed = false
+                        val r = Notifs.load()
+                        if (r == null) failed = true else { list = r; moreN = r.size >= Notifs.PAGE }
+                    }
+                },
+                modifier = Modifier.testTag("notifs_refresh")
+            ) {
+                Icon(Icons.Filled.Refresh, "تحديث", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (Notifs.isAdmin) TextButton(onClick = { showQueue = true }) { Text("المراجعة", fontFamily = Cairo) }
+        }
+
+        if (!notifGranted) {
+            NotificationEnableCard(
+                onAllowClick = { PermissionHub.requestNotifications(ctx, forcePrompt = true) }
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
+        val filters = remember {
+            listOf("all" to "الكل", "like" to "الإعجابات", "comment" to "التعليقات", "follow" to "المتابعات", "new_video" to "المقاطع")
+        }
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 4.dp)
+        ) {
+            items(filters, key = { it.first }) { (key, label) ->
+                val selected = filter == key
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = key },
+                    label = { Text(label, fontFamily = Cairo, fontSize = 12.sp) },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("notif_filter_$key")
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        val l = list
+        val shown = remember(l, filter) {
+            when {
+                l == null -> null
+                filter == "all" -> l
+                else -> l.filter { it.type == filter }
+            }
+        }
+        when {
+            !App.loggedIn -> Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+                Text("سجّل الدخول لرؤية الإشعارات", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo)
+            }
+            failed -> Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+                Text("تعذر تحميل الإشعارات", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo)
+            }
+            shown == null -> ListSkeleton()
+            shown.isEmpty() -> Column(Modifier.fillMaxWidth().padding(top = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Notifications, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    if (filter == "all") "لا توجد إشعارات بعد" else "لا توجد إشعارات في هذا التصنيف",
+                    color = Ink,
+                    fontFamily = Cairo,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "سنخبرك هنا بالإعجابات والتعليقات والمتابعين",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontFamily = Tajawal
+                )
+            }
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                items(shown, key = { it.id }) { n ->
                     val (icon, tint, msg) = when (n.type) {
                         "like" -> Triple(Icons.Filled.Favorite, Color(0xFFFF2D55), "أعجبه مقطعك")
                         "comment" -> Triple(Icons.Filled.Comment, MaterialTheme.colorScheme.secondary, "علّق على مقطعك")
@@ -100,21 +188,39 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
                         "moderation" -> Triple(Icons.Filled.Shield, Color(0xFFFFB300), "مقطع بانتظار مراجعتك")
                         "restricted" -> Triple(Icons.Filled.Shield, Color(0xFFFF2D55), "تم تقييد منشورك" + if (n.reason.isNotBlank()) ": " + n.reason else "")
                         "moderation_blocked" -> Triple(Icons.Filled.Shield, Color(0xFFFF2D55), "تم منع مقطع تلقائياً")
-                        else -> Triple(Icons.Filled.PersonAdd, MaterialTheme.colorScheme.primary, "بدأ بمتابعتك")
+                        else -> Triple(Icons.Filled.PersonAdd, Color(0xFF8B5CF6), "بدأ بمتابعتك")
                     }
                     val card = if (n.read) MaterialTheme.colorScheme.surface else tint.copy(alpha = 0.10f)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                        .background(card)
-                        .border(0.75.dp, if (n.read) MaterialTheme.colorScheme.outline.copy(alpha = 0.25f) else tint.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                        .clickable { if (n.type.startsWith("moderation")) showQueue = true else n.videoId?.let(onOpenVideo) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(card)
+                            .border(
+                                0.85.dp,
+                                if (n.read) MaterialTheme.colorScheme.outline.copy(alpha = 0.22f) else tint.copy(alpha = 0.38f),
+                                RoundedCornerShape(20.dp)
+                            )
+                            .clickable { if (n.type.startsWith("moderation")) showQueue = true else n.videoId?.let(onOpenVideo) }
+                            .padding(13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Box(Modifier.size(52.dp)) {
                             Avatar(n.actorAvatar, n.actor, 46)
-                            Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(tint).border(2.dp, MaterialTheme.colorScheme.surface, CircleShape), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(tint)
+                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 Icon(icon, null, tint = Color.White, modifier = Modifier.size(12.dp))
                             }
                         }
                         Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 buildAnnotatedString {
                                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (n.type == "restricted") "إدارة موج البرق" else n.actor) }
@@ -122,12 +228,15 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
                                 },
                                 color = Ink, fontFamily = Cairo, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3
                             )
-                            Text(n.at, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(n.at, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp, fontFamily = Tajawal)
                         }
-                        if (!n.read) Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
+                        if (!n.read) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(tint))
+                        }
                     }
                 }
-                if (moreN) item(key = "more_notifs") {
+                if (moreN && l != null) item(key = "more_notifs") {
                     LaunchedEffect(l.size) {
                         val r = Notifs.load(l.lastOrNull())
                         if (r == null) { moreN = false } else {
@@ -139,6 +248,45 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
                     Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NotificationEnableCard(onAllowClick: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val borderCol = if (Pal.isDark) Color(0x24FFFFFF) else Color(0x180F172A)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, borderCol, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Filled.NotificationsActive, null, tint = primary, modifier = Modifier.size(21.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("إشعارات الهاتف متوقفة", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+            Text("فعّلها لتصلك تنبيهات التفاعل والمقاطع الجديدة", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontFamily = Tajawal)
+        }
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onAllowClick,
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.height(40.dp).testTag("notifs_banner_allow_button")
+        ) {
+            Text("السماح", fontFamily = Cairo, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
     }
 }

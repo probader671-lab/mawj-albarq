@@ -46,7 +46,7 @@ fun IntroVideo(onDone: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { finish() }) {
         AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-            PlayerView(it).apply {
+            (android.view.LayoutInflater.from(it).inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShutterBackgroundColor(android.graphics.Color.BLACK)

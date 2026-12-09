@@ -442,6 +442,13 @@ object Feed {
     private fun videosQuery(limit: Int, after: Video?): String =
         "/rest/v1/videos?select=id,user_id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count,is_quran,music_score,captions,profiles!videos_user_id_fkey(full_name,avatar_url,verified,followers_count)&status=eq.ready&deleted=eq.false" + (if (after != null && after.createdAt.isNotBlank()) cursorFilter(after.createdAt, after.id) else "") + "&order=created_at.desc,id.desc&limit=$limit"
 
+    suspend fun fetchVideoById(id: String): Video? {
+        videos.firstOrNull { it.id == id }?.let { return it }
+        val (c, t) = api("GET", "/rest/v1/videos?id=eq.$id&deleted=eq.false&select=id,user_id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count,is_quran,music_score,captions,profiles!videos_user_id_fkey(full_name,avatar_url,verified,followers_count)&limit=1")
+        if (c != 200) return null
+        return runCatching { parse(t).second.firstOrNull() }.getOrNull()
+    }
+
     suspend fun load() {
         if (loading) return
         loading = true; error = false

@@ -7,23 +7,38 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
@@ -248,29 +263,61 @@ private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
     } catch (_: Exception) { empty }
 }
 
+enum class UploadStage(val label: String, val stepIndex: Int) {
+    IDLE("", 0),
+    PREPARING("جارٍ تجهيز الملف...", 1),
+    COMPRESSING("جارٍ ضغط وتجهيز الفيديو...", 1),
+    ANALYZING("جارٍ تحليل الصوت وكتابة العنوان...", 2),
+    CHECKING("جارٍ فحص الجودة والمحتوى...", 3),
+    UPLOADING("جارٍ رفع المقطع...", 4),
+    PUBLISHING("جارٍ نشر المقطع...", 5),
+    DONE("تم نشر المقطع بنجاح", 5),
+    FAILED("تعذر إتمام النشر", 0)
+}
+
 /** Background upload pipeline: compress, check content, upload, publish. The uploader never waits on it. */
 object UploadJobs {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
     var status by mutableStateOf("")
+    var stage by mutableStateOf(UploadStage.IDLE)
+    var activeTitle by mutableStateOf("")
+    var lastError by mutableStateOf<String?>(null)
+    var canRetryLast by mutableStateOf(false)
+    var pending by mutableIntStateOf(0)
+    var pct by mutableIntStateOf(-1)   // 0-100 during the upload phase, -1 = indeterminate (compress/AI/moderation)
     private val gate = kotlinx.coroutines.sync.Semaphore(1)   // one video at a time (weak phones)
     private fun toast(c: Context, m: String) { android.widget.Toast.makeText(c, m, android.widget.Toast.LENGTH_LONG).show() }
 
-    @Volatile var pending = 0
-    @Volatile var pct = -1   // 0-100 during the upload phase, -1 = indeterminate (compress/AI/moderation)
     private class Job(val src: Uri, val title: String, val desc: String, val meta: Meta, val big: Boolean, val onPub: suspend () -> Unit)
     private var lastJob: Job? = null
     fun retry(ctx: Context) { val j = lastJob ?: return; start(ctx, j.src, j.title, j.desc, j.meta, j.big, j.onPub) }
+    fun clearNotice() {
+        if (pending == 0 && (stage == UploadStage.DONE || stage == UploadStage.FAILED)) {
+            stage = UploadStage.IDLE
+            lastError = null
+            status = ""
+        }
+    }
     /** Failure is shown as a persistent notification (a toast is invisible once the app is in the background), with a retry action. */
     private fun fail(ctx: Context, m: String, canRetry: Boolean = true) {
+        lastError = m
+        canRetryLast = canRetry && lastJob != null
+        stage = UploadStage.FAILED
         toast(ctx, m)
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             if (android.os.Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("upload_fail") == null)
                 nm.createNotificationChannel(android.app.NotificationChannel("upload_fail", "فشل الرفع", android.app.NotificationManager.IMPORTANCE_HIGH))
             val open = android.app.PendingIntent.getActivity(ctx, 1, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), android.app.PendingIntent.FLAG_IMMUTABLE)
-            val b = androidx.core.app.NotificationCompat.Builder(ctx, "upload_fail").setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("فشل نشر الفيديو").setContentText(m).setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(m))
-                .setAutoCancel(true).setContentIntent(open)
+            val b = androidx.core.app.NotificationCompat.Builder(ctx, "upload_fail")
+                .setSmallIcon(R.drawable.ic_notif_mawj)
+                .setColor(0xFFFF2D55.toInt())
+                .setSubText("موج البرق • تنبيه الرفع")
+                .setContentTitle("تعذر نشر المقطع")
+                .setContentText(m)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(m))
+                .setAutoCancel(true)
+                .setContentIntent(open)
             if (canRetry && lastJob != null) {
                 val ri = android.app.PendingIntent.getService(ctx, 2, Intent(ctx, UploadService::class.java).setAction("RETRY"), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
                 b.addAction(0, "إعادة المحاولة", ri)
@@ -281,6 +328,12 @@ object UploadJobs {
 
     fun start(ctx: Context, src: Uri, title: String, desc: String, meta: Meta, bigSrc: Boolean, onPublished: suspend () -> Unit) {
         lastJob = Job(src, title, desc, meta, bigSrc, onPublished)
+        lastError = null
+        canRetryLast = false
+        activeTitle = title.ifBlank { "مقطع جديد" }
+        stage = UploadStage.PREPARING
+        status = UploadStage.PREPARING.label
+        pct = -1
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(4472)
         pending++
         UploadService.start(ctx.applicationContext)
@@ -293,19 +346,22 @@ object UploadJobs {
     private suspend fun run(ctx: Context, src: Uri, title0: String, desc0: String, meta: Meta, bigSrc: Boolean, onPublished: suspend () -> Unit) {
         var title = title0; var desc = desc0
         val out = File(ctx.cacheDir, "upload_" + System.currentTimeMillis() + ".mp4")
-        status = "جارٍ ضغط الفيديو في الخلفية..."
+        stage = UploadStage.COMPRESSING
+        status = "جارٍ ضغط الفيديو وتجهيزه..."
+        pct = -1
         if (!compress(ctx, src, out, meta)) { status = ""; fail(ctx, "فشل ضغط الفيديو"); return }
-        // Speech AI always runs: it writes the title only when the user left it blank, and always adds content labels.
-        status = if (title.isBlank()) "جارٍ كتابة العنوان تلقائيًا..." else "جارٍ تحليل كلام الفيديو..."
+        stage = UploadStage.ANALYZING
+        status = if (title.isBlank()) "جارٍ تحليل الصوت وكتابة العنوان..." else "جارٍ تحليل الصوت..."
         val ai = autoText(ctx, out, title.isBlank())
         if (title.isBlank()) {
             title = ai.title.ifBlank { "فيديو" }
             if (desc.isBlank()) desc = ai.desc
+            activeTitle = title
         }
-        status = "جارٍ فحص المحتوى في الخلفية..."
+        stage = UploadStage.CHECKING
+        status = "جارٍ فحص الجودة والمحتوى..."
         val cfg = ModConfig.load()
         val mod = Moderation.check(ctx, out, cfg)
-        // Explicit speech routes to admin review, same as an uncertain on-device check.
         val reasons = ArrayList(mod.reasons)
         var verdict = mod.verdict
         if (ai.explicit) { reasons += "explicit_speech"; if (verdict == Verdict.ALLOW) verdict = Verdict.REVIEW }
@@ -320,22 +376,25 @@ object UploadJobs {
         val useArchive = bigSrc || out.length() > IA_MAX_CLOUDINARY
         var r: JSONObject? = null
         var iaId: String? = null
-        status = "جارٍ الرفع..."
+        stage = UploadStage.UPLOADING
+        pct = 0
+        status = "جارٍ رفع الفيديو... 0%"
         if (useArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt(); status = "جارٍ الرفع... " + pct + "%" }
+            iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
-            r = uploadCloudinary(out) { p -> pct = (p * 100).toInt(); status = "جارٍ الرفع... " + pct + "%" }
+            r = uploadCloudinary(out) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
         }
         val iaThumb = if (iaId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
         if (!keepForDeep) out.delete()
         if (r == null) { status = ""; fail(ctx, "فشل الرفع، تحقق من الاتصال"); return }
-        status = "جارٍ النشر..."
+        stage = UploadStage.PUBLISHING
+        pct = -1
+        status = "جارٍ نشر المقطع وإضافته للقائمة..."
         val pid = if (iaId != null) iaId else r.getString("public_id")
         val w = r.optInt("width"); val h = r.optInt("height")
-        // Labels: speech AI + on-device signals (people via ML Kit/Face++ path, music via YAMNet, Quran heuristic).
         val labels = LinkedHashSet<String>()
         labels += ai.labels
         if (mod.faces > 0) labels += "people"
@@ -358,8 +417,12 @@ object UploadJobs {
             if (verdict == Verdict.REVIEW) {
                 val vid = try { JSONArray(rt).getJSONObject(0).getString("id") } catch (_: Exception) { null }
                 api("POST", "/rest/v1/moderation_queue", qBody(vid).toString())
+                stage = UploadStage.DONE
+                status = "المقطع قيد المراجعة وسيُنشر بعد موافقة الإدارة"
                 toast(ctx, "المقطع قيد المراجعة وسيُنشر بعد موافقة الإدارة")
             } else {
+                stage = UploadStage.DONE
+                status = "تم نشر المقطع بنجاح!"
                 toast(ctx, "تم نشر الفيديو!"); onPublished()
                 // Deeper pass after publishing: 24 frames and up to 4 min of audio. A violation restricts the video and notifies the uploader.
                 val vid = try { JSONArray(rt).getJSONObject(0).getString("id") } catch (_: Exception) { null }
@@ -425,11 +488,7 @@ private suspend fun uploadCloudinary(f: File, onProgress: (Float) -> Unit = {}):
 @Composable
 fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
     if (!App.loggedIn) {
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("سجّل الدخول لرفع مقطع", color = Ink, fontSize = 18.sp, fontFamily = Cairo)
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = onNeedLogin) { Text("تسجيل الدخول") }
-        }
+        UploadLoginGate(onNeedLogin = onNeedLogin)
         return
     }
     val ctx = LocalContext.current
@@ -456,9 +515,60 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp).padding(bottom = 110.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("استوديو الرفع", color = Ink, fontSize = 24.sp, fontFamily = Cairo)
+
+    val isDark = Pal.isDark
+    val panelBg = if (isDark) Color(0xFF121721) else Color(0xFFFFFFFF)
+    val panelBorder = if (isDark) Color(0x24FFFFFF) else Color(0x180F172A)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val primary = MaterialTheme.colorScheme.primary
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .padding(bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column {
+                Text(
+                    "استوديو النشر",
+                    color = Ink,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = Cairo
+                )
+                Text(
+                    "جهّز مقطعك للنشر بأعلى وضوح",
+                    color = muted,
+                    fontSize = 12.5.sp,
+                    fontFamily = Tajawal
+                )
+            }
+            if (UploadJobs.pending > 0) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = primary.copy(alpha = 0.14f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, primary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CircularProgressIndicator(Modifier.size(12.dp), color = primary, strokeWidth = 2.dp)
+                        Text("يُرفع الآن", color = primary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                    }
+                }
+            }
+        }
+
         var frame by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
         var previewMeta by remember { mutableStateOf<Meta?>(null) }
         LaunchedEffect(uri) {
@@ -482,7 +592,46 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                 frame = res.second
             }
         }
-        androidx.compose.animation.AnimatedVisibility(visible = uri != null) {
+
+        if (uri == null) {
+            // Viewfinder dropzone when no clip is selected yet
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(188.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(panelBg)
+                    .clickable(enabled = !busy) {
+                        PermissionHub.requestMediaLibrary(ctx) { pick.launch("video/*") }
+                    }
+                    .drawBehind {
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f)
+                        drawRoundRect(
+                            color = primary.copy(alpha = 0.38f),
+                            topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),
+                            size = Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()),
+                            cornerRadius = CornerRadius(20.dp.toPx(), 20.dp.toPx()),
+                            style = Stroke(width = 1.4.dp.toPx(), pathEffect = dash)
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier
+                            .size(54.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(primary.copy(alpha = 0.12f))
+                            .border(1.dp, primary.copy(alpha = 0.30f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.VideoLibrary, null, tint = primary, modifier = Modifier.size(26.dp))
+                    }
+                    Text("اختر مقطعاً لبدء النشر", color = Ink, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                    Text("يدعم المقاطع العمودية والأفقية والمعالجة في الخلفية", color = muted, fontSize = 12.sp, fontFamily = Tajawal)
+                }
+            }
+        } else {
             val m = previewMeta
             val f = frame
             val isPortrait = remember(m, f) {
@@ -493,16 +642,16 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                 }
             }
             val boxMod = if (isPortrait) {
-                Modifier.width(176.dp).aspectRatio(9f / 16f)
+                Modifier.width(182.dp).aspectRatio(9f / 16f)
             } else {
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f)
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     boxMod
-                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)),
+                        .border(1.dp, primary.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (f != null) {
@@ -514,12 +663,11 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                         )
                     } else {
                         CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.primary,
+                            color = primary,
                             modifier = Modifier.size(28.dp),
                             strokeWidth = 2.5.dp
                         )
                     }
-                    // Orientation & resolution/duration pill
                     val infoParts = buildList {
                         add(if (isPortrait) "عمودي" else "أفقي")
                         if (m != null && m.durMs > 0L) add(formatDurationMs(m.durMs))
@@ -533,7 +681,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .padding(8.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(50))
                             .background(Color(0xB3000000))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     )
@@ -549,47 +697,117 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                             Box(
                                 Modifier
                                     .size(32.dp)
-                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clip(CircleShape)
                                     .background(Color(0xB3000000)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(androidx.compose.material.icons.Icons.Filled.Close, "إزالة الفيديو", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Close, "إزالة الفيديو", tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
             }
         }
+
+        // Source tiles: Gallery & Camera
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { pick.launch("video/*") }, enabled = !busy, modifier = Modifier.weight(1f).height(56.dp).testTag("upload_pick_gallery"),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), colors = ButtonDefaults.filledTonalButtonColors()) {
-                Icon(androidx.compose.material.icons.Icons.Filled.PhotoLibrary, null); Spacer(Modifier.width(6.dp)); Text("من المعرض")
+            StudioSourceTile(
+                icon = Icons.Filled.PhotoLibrary,
+                title = "من المعرض",
+                subtitle = "اختيار ملف فيديو",
+                accent = MaterialTheme.colorScheme.secondary,
+                panelBg = panelBg,
+                borderCol = panelBorder,
+                enabled = !busy,
+                modifier = Modifier.weight(1f).testTag("upload_pick_gallery")
+            ) {
+                PermissionHub.requestMediaLibrary(ctx) {
+                    pick.launch("video/*")
+                }
             }
-            Button(onClick = {
-                val f = File(ctx.cacheDir, "cam").apply { mkdirs() }.let { File(it, "rec_" + System.currentTimeMillis() + ".mp4") }
-                val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
-                camUri = u; cam.launch(u)
-            }, enabled = !busy, modifier = Modifier.weight(1f).height(56.dp).testTag("upload_pick_camera"), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
-                Icon(androidx.compose.material.icons.Icons.Filled.CameraAlt, null); Spacer(Modifier.width(6.dp)); Text("الكاميرا")
+            StudioSourceTile(
+                icon = Icons.Filled.Videocam,
+                title = "الكاميرا",
+                subtitle = "تصوير مقطع مباشر",
+                accent = primary,
+                panelBg = panelBg,
+                borderCol = panelBorder,
+                enabled = !busy,
+                modifier = Modifier.weight(1f).testTag("upload_pick_camera")
+            ) {
+                PermissionHub.requestCamera(ctx) {
+                    val f = File(ctx.cacheDir, "cam").apply { mkdirs() }.let { File(it, "rec_" + System.currentTimeMillis() + ".mp4") }
+                    val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+                    camUri = u; cam.launch(u)
+                }
             }
         }
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("العنوان (اختياري، يُكتب تلقائيًا لو تركته فارغًا)") }, singleLine = true, enabled = !busy)
-        OutlinedTextField(desc, { desc = it }, Modifier.fillMaxWidth(), label = { Text("الوصف") }, minLines = 3, enabled = !busy)
-        if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.secondary, fontSize = 14.sp)
-        if (UploadJobs.status.isNotEmpty()) Text("في الخلفية: " + UploadJobs.status, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+
+        // Metadata fields container
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = panelBg,
+            border = androidx.compose.foundation.BorderStroke(1.dp, panelBorder)
+        ) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("تفاصيل المقطع", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("العنوان (اختياري)", fontFamily = Cairo) },
+                    singleLine = true,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("الوصف أو الوسوم", fontFamily = Cairo) },
+                    minLines = 3,
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            }
+        }
+
+        if (UploadJobs.pending > 0 || UploadJobs.stage == UploadStage.FAILED || UploadJobs.stage == UploadStage.DONE) {
+            LiveUploadStatusCard(
+                panelBg = panelBg,
+                borderCol = panelBorder,
+                primary = primary,
+                onRetry = { UploadJobs.retry(ctx) },
+                onDismiss = { UploadJobs.clearNotice() }
+            )
+        }
+        if (status.isNotEmpty() && UploadJobs.pending == 0 && UploadJobs.stage == UploadStage.IDLE) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(status, color = Ink, fontSize = 13.5.sp, fontFamily = Tajawal, modifier = Modifier.padding(12.dp))
+            }
+        }
         if (busy) androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
-            Column(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                Text(status.ifBlank { "جارٍ المعالجة..." }, color = Ink, fontSize = 15.sp)
+            Column(
+                Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surface).padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                CircularProgressIndicator(color = primary)
+                Text(status.ifBlank { "جارٍ المعالجة..." }, color = Ink, fontSize = 15.sp, fontFamily = Cairo)
                 if (progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(200.dp)) else LinearProgressIndicator(Modifier.width(200.dp))
             }
         }
-        if (askArchive) AlertDialog(onDismissRequest = { askArchive = false },
-            title = { Text("فيديو كبير") },
-            text = { Text("الفيديوهات الأطول من 20 دقيقة أو الأكبر من 500 ميجا بتتنشر علنًا على موقع archive.org، ومش سهل تخليها خاصة أو تمسحها بعد كده. متأكد إنك عايز تكمل؟") },
-            confirmButton = { TextButton(onClick = { askArchive = false; archiveOk = true }) { Text("متابعة") } },
-            dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء") } })
+        if (askArchive) AlertDialog(
+            onDismissRequest = { askArchive = false },
+            title = { Text("فيديو كبير", fontFamily = Cairo) },
+            text = { Text("الفيديوهات الأطول من 20 دقيقة أو الأكبر من 500 ميجا بتتنشر علنًا على موقع archive.org، ومش سهل تخليها خاصة أو تمسحها بعد كده. متأكد إنك عايز تكمل؟", fontFamily = Tajawal) },
+            confirmButton = { TextButton(onClick = { askArchive = false; archiveOk = true }) { Text("متابعة", fontFamily = Cairo) } },
+            dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء", fontFamily = Cairo) } }
+        )
         var startTick by remember { mutableStateOf(0) }
         LaunchedEffect(archiveOk) { if (archiveOk) { startTick++ } }
         val go: () -> Unit = {
@@ -602,15 +820,444 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                     val bigSrc = meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MIN_BYTES
                     if (bigSrc && !archiveOk) { busy = false; status = ""; askArchive = true; return@launch }
                     archiveOk = false
-                    // Everything else (compression, content checks, upload, publishing) runs in the background.
                     UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, bigSrc) { Feed.load(); onDone() }
                     title = ""; desc = ""; uri = null
-                    status = "تم! الفيديو بيتجهز وينشر في الخلفية، تقدر تكمل استخدام التطبيق"
+                    status = ""
                 } catch (e: Exception) { status = "حدث خطأ غير متوقع" }
                 busy = false
             }
         }
         LaunchedEffect(startTick) { if (startTick > 0 && uri != null && !busy) go() }
-        Button(enabled = uri != null && !busy, modifier = Modifier.fillMaxWidth().height(50.dp).testTag("upload_publish_button"), onClick = { archiveOk = false; go() }) { Text("نشر") }
+
+        Button(
+            enabled = uri != null && !busy,
+            modifier = Modifier.fillMaxWidth().height(54.dp).testTag("upload_publish_button"),
+            shape = RoundedCornerShape(16.dp),
+            onClick = { archiveOk = false; go() }
+        ) {
+            Icon(Icons.Filled.CloudUpload, null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("نشر المقطع", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+        }
+    }
+}
+
+@Composable
+private fun LiveUploadStatusCard(
+    panelBg: Color,
+    borderCol: Color,
+    primary: Color,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val st = UploadJobs.stage
+    val pct = UploadJobs.pct
+    val err = UploadJobs.lastError
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val stages = remember {
+        listOf(
+            1 to "الضغط",
+            2 to "التحليل",
+            3 to "الفحص",
+            4 to "الرفع",
+            5 to "النشر"
+        )
+    }
+    val accent = when (st) {
+        UploadStage.FAILED -> Color(0xFFFF3B5C)
+        UploadStage.DONE -> Color(0xFF10B981)
+        else -> primary
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("upload_pipeline_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = panelBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.42f))
+    ) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        when (st) {
+                            UploadStage.FAILED -> Icons.Filled.ErrorOutline
+                            UploadStage.DONE -> Icons.Filled.CheckCircle
+                            else -> Icons.Filled.CloudUpload
+                        },
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = UploadJobs.activeTitle.ifBlank { "مقطع فيديو" },
+                        color = Ink,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = err ?: UploadJobs.status.ifBlank { st.label },
+                        color = if (st == UploadStage.FAILED) accent else muted,
+                        fontSize = 12.5.sp,
+                        fontFamily = Tajawal
+                    )
+                }
+                if (st == UploadStage.UPLOADING && pct in 0..100) {
+                    Text(
+                        text = "$pct%",
+                        color = accent,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo
+                    )
+                } else if (st == UploadStage.DONE || st == UploadStage.FAILED) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Filled.Close, "إغلاق", tint = muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            if (st != UploadStage.FAILED && st != UploadStage.DONE) {
+                if (st == UploadStage.UPLOADING && pct in 0..100) {
+                    LinearProgressIndicator(
+                        progress = { (pct / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        color = accent,
+                        trackColor = borderCol
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                        color = accent,
+                        trackColor = borderCol
+                    )
+                }
+
+                // Clear step timeline showing compression -> analysis -> check -> upload -> publish
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    stages.forEach { (stepNum, stepName) ->
+                        val active = st.stepIndex == stepNum
+                        val passed = st.stepIndex > stepNum
+                        val pillCol = when {
+                            active -> accent
+                            passed -> accent.copy(alpha = 0.65f)
+                            else -> muted.copy(alpha = 0.45f)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(if (active) 8.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(pillCol)
+                            )
+                            Text(
+                                text = stepName,
+                                color = if (active || passed) Ink else muted,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                fontFamily = Cairo
+                            )
+                        }
+                    }
+                }
+            } else if (st == UploadStage.FAILED && UploadJobs.canRetryLast) {
+                Button(
+                    onClick = onRetry,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(44.dp).testTag("upload_retry_button")
+                ) {
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("إعادة المحاولة", fontFamily = Cairo, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioSourceTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    panelBg: Color,
+    borderCol: Color,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(68.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = panelBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderCol)
+    ) {
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Ink, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo, maxLines = 1)
+                Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontFamily = Tajawal, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UploadLoginGate(onNeedLogin: () -> Unit) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val isDark = Pal.isDark
+    val bgTop = if (isDark) Color(0xFF0A0D14) else Color(0xFFF3F6FB)
+    val cardBg = if (isDark) Color(0xFF131822) else Color(0xFFFFFFFF)
+    val borderCol = if (isDark) Color(0x26FFFFFF) else Color(0x180F172A)
+    val muted = if (isDark) Color(0xFF9EA9BC) else Color(0xFF475569)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(bgTop)
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(primary.copy(alpha = if (isDark) 0.14f else 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.28f),
+                        radius = size.maxDimension * 0.55f
+                    )
+                )
+            }
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+            .navigationBarsPadding()
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .widthIn(max = 520.dp)
+                .align(Alignment.Center)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .padding(bottom = 94.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            // Precision viewfinder studio stage sketch
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(196.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(cardBg)
+                    .border(1.dp, borderCol, RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.fillMaxSize().padding(18.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val corner = 20.dp.toPx()
+                    val stroke = 2.dp.toPx()
+                    val frameCol = Ink.copy(alpha = 0.28f)
+
+                    // Viewfinder corner crop-marks
+                    drawLine(frameCol, Offset(0f, 0f), Offset(corner, 0f), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(0f, 0f), Offset(0f, corner), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(w, 0f), Offset(w - corner, 0f), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(w, 0f), Offset(w, corner), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(0f, h), Offset(corner, h), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(0f, h), Offset(0f, h - corner), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(w, h), Offset(w - corner, h), stroke, StrokeCap.Round)
+                    drawLine(frameCol, Offset(w, h), Offset(w, h - corner), stroke, StrokeCap.Round)
+
+                    // Portrait 9:16 + Landscape 16:9 layered frames
+                    val wideW = w * 0.58f
+                    val wideH = h * 0.54f
+                    val wideX = w * 0.14f
+                    val wideY = h * 0.26f
+                    drawRoundRect(
+                        color = Ink.copy(alpha = 0.06f),
+                        topLeft = Offset(wideX, wideY),
+                        size = Size(wideW, wideH),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = Ink.copy(alpha = 0.22f),
+                        topLeft = Offset(wideX, wideY),
+                        size = Size(wideW, wideH),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                        style = Stroke(width = 1.4.dp.toPx())
+                    )
+
+                    val tallW = w * 0.27f
+                    val tallH = h * 0.72f
+                    val tallX = w * 0.60f
+                    val tallY = h * 0.14f
+                    drawRoundRect(
+                        color = primary.copy(alpha = 0.14f),
+                        topLeft = Offset(tallX, tallY),
+                        size = Size(tallW, tallH),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(tallX, tallY),
+                        size = Size(tallW, tallH),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+
+                    // Timeline bar at bottom
+                    val barY = h * 0.88f
+                    drawLine(Ink.copy(alpha = 0.12f), Offset(w * 0.18f, barY), Offset(w * 0.82f, barY), 3.dp.toPx(), StrokeCap.Round)
+                    drawLine(primary, Offset(w * 0.18f, barY), Offset(w * 0.52f, barY), 3.dp.toPx(), StrokeCap.Round)
+                }
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Videocam, contentDescription = null, tint = onPrimary, modifier = Modifier.size(24.dp))
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Text(
+                text = "استوديو النشر",
+                color = primary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = Cairo
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "شارك مقاطعك مع الجمهور",
+                color = Ink,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = Cairo,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "سجّل دخولك لرفع المقاطع من معرضك أو تصويرها مباشرة ومتابعة التفاعل عليها.",
+                color = muted,
+                fontSize = 13.5.sp,
+                lineHeight = 21.sp,
+                fontFamily = Tajawal,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StudioFeatureTile(
+                    icon = Icons.Filled.CloudUpload,
+                    label = "رفع بالخلفية",
+                    cardBg = cardBg,
+                    borderCol = borderCol,
+                    primary = primary,
+                    modifier = Modifier.weight(1f)
+                )
+                StudioFeatureTile(
+                    icon = Icons.Filled.Hd,
+                    label = "جودة واضحة",
+                    cardBg = cardBg,
+                    borderCol = borderCol,
+                    primary = primary,
+                    modifier = Modifier.weight(1f)
+                )
+                StudioFeatureTile(
+                    icon = Icons.Filled.CameraAlt,
+                    label = "تصوير مباشر",
+                    cardBg = cardBg,
+                    borderCol = borderCol,
+                    primary = primary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Button(
+                onClick = onNeedLogin,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = primary, contentColor = onPrimary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("upload_login_button")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "تسجيل الدخول للنشر",
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = Cairo
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioFeatureTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    cardBg: Color,
+    borderCol: Color,
+    primary: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderCol)
+    ) {
+        Column(
+            Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = primary, modifier = Modifier.size(20.dp))
+            Text(label, color = Ink, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo, maxLines = 1)
+        }
     }
 }

@@ -14,6 +14,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -39,6 +40,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 private val Context.smartPrefetchDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -51,25 +53,35 @@ private data class PrefetchRecord(
     val cachedBytes: Long,
     val hlsWarmed: Boolean,
     val tailWarmed: Boolean = false,
+    val fullyCached: Boolean = false,
     val updatedAtMs: Long
+)
+
+private data class ReadCacheResult(
+    val bytes: Long,
+    val captured: ByteArray?,
+    val hitEof: Boolean
 )
 
 /**
  * Smart disk + Jetpack DataStore video pre-fetching engine.
- * Tracks warmed clips in DataStore alongside ExoPlayer's 500 MB SimpleCache
- * and pre-fetches the next 10 videos in two priority tiers for zero-latency vertical switching.
+ * Works incrementally in small resumable chunks: if any part of a clip is already saved
+ * locally in SimpleCache, it resumes from that exact byte offset instead of restarting.
  */
 object MediaCache {
-    private const val DEFAULT_LOOKAHEAD = 10
-    private const val IMMEDIATE_TIER_COUNT = 3
-    private const val IMMEDIATE_MP4_BYTES = 3L * 1024 * 1024
-    private const val LOOKAHEAD_MP4_BYTES = 1L * 1024 * 1024
-    private const val IMMEDIATE_HLS_SEGMENTS = 2
-    private const val LOOKAHEAD_HLS_SEGMENTS = 1
+    private const val DEFAULT_LOOKAHEAD = 12
+    private const val FAST_START_COUNT = 3
+    private const val FAST_START_BYTES = 1_536L * 1024 // 1.5 MB quick-start pass
+    private const val CHUNK_BYTES = 2L * 1024 * 1024 // 2 MB incremental committed chunks
+    private const val IMMEDIATE_TIER_COUNT = 4
+    private const val IMMEDIATE_MP4_BYTES = 35L * 1024 * 1024
+    private const val LOOKAHEAD_MP4_BYTES = 10L * 1024 * 1024
+    private const val IMMEDIATE_HLS_SEGMENTS = 4
+    private const val LOOKAHEAD_HLS_SEGMENTS = 2
     private const val MP4_TAIL_BYTES = 256L * 1024
     private const val HLS_SEGMENT_MAX_BYTES = 2L * 1024 * 1024
     private const val RECORD_TTL_MS = 24L * 60 * 60 * 1000
-    private const val MAX_STORED_RECORDS = 160
+    private const val MAX_STORED_RECORDS = 220
 
     private val KEY_RECORDS_JSON = stringPreferencesKey("prefetch_records_json")
     private val KEY_QUEUE_JSON = stringPreferencesKey("lookahead_queue_json")
@@ -80,15 +92,17 @@ object MediaCache {
     private var cache: SimpleCache? = null
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var bgJob: Job? = null
+    private var lastQueueKey: String? = null
 
     private val stateMutex = Mutex()
+    private val inFlightUrls = ConcurrentHashMap.newKeySet<String>()
     private var loadedFromStore = false
     private val records = LinkedHashMap<String, PrefetchRecord>()
 
     @Synchronized
     private fun cache(ctx: Context): SimpleCache = cache ?: SimpleCache(
         File(ctx.applicationContext.cacheDir, "media3_mawj").apply { mkdirs() },
-        LeastRecentlyUsedCacheEvictor(500L * 1024 * 1024),
+        LeastRecentlyUsedCacheEvictor(900L * 1024 * 1024),
         StandaloneDatabaseProvider(ctx.applicationContext)
     ).also { cache = it }
 
@@ -97,7 +111,7 @@ object MediaCache {
         .setUpstreamDataSourceFactory(DefaultDataSource.Factory(ctx.applicationContext))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    /** Fire-and-forget background pre-fetch for callers outside Compose LaunchedEffect (e.g. Feed.load). */
+    /** Fire-and-forget background pre-fetch that avoids restarting if the same queue is already running. */
     fun launchSmartPrefetch(
         ctx: Context,
         videos: List<Video>,
@@ -106,6 +120,9 @@ object MediaCache {
     ) {
         val appCtx = ctx.applicationContext
         val snapshot = videos.toList()
+        val key = "$currentIndex|${snapshot.getOrNull(currentIndex + 1)?.id.orEmpty()}|${snapshot.size}|$lookahead"
+        if (bgJob?.isActive == true && lastQueueKey == key) return
+        lastQueueKey = key
         bgJob?.cancel()
         bgJob = bgScope.launch {
             smartPrefetchNext(appCtx, snapshot, currentIndex, lookahead)
@@ -113,10 +130,10 @@ object MediaCache {
     }
 
     /**
-     * Smart DataStore-backed pre-fetch of the next [lookahead] (default 10) videos after [currentIndex].
-     * - Tier 1 (+1..+3): sequentially warmed with deeper buffers (3 MB MP4 or HLS master+variant+2 segments).
-     * - Tier 2 (+4..+10): warmed concurrently (2 workers) with fast-start buffers (1 MB MP4 or HLS master+variant+1 segment).
-     * - Skips clips already confirmed in both DataStore and SimpleCache to eliminate redundant downloads.
+     * Two-pass resumable pre-save of upcoming clips:
+     * - Pass 1 (Fast Start): quickly warms thumbnails + first 1.5 MB (plus moov tail) of +1..+3,
+     *   resuming from any already-cached bytes so every near swipe starts instantly.
+     * - Pass 2 (Complete): resumes each clip from its cached prefix in 2 MB chunks until complete.
      */
     suspend fun smartPrefetchNext(
         ctx: Context,
@@ -133,6 +150,9 @@ object MediaCache {
             .take(lookahead)
         if (upcoming.isEmpty()) return@withContext
 
+        ThumbLoader.preload(appCtx, upcoming)
+        videos.getOrNull(currentIndex)?.let { ThumbLoader.preload(appCtx, listOf(it)) }
+
         saveQueueSnapshot(
             ctx = appCtx,
             currentIndex = currentIndex,
@@ -143,9 +163,21 @@ object MediaCache {
         val dataSourceFactory = factory(appCtx)
         val diskCache = cache(appCtx)
 
-        // Tier 1: Immediate next 3 videos, warmed sequentially so +1 is ready immediately
-        val immediate = upcoming.take(IMMEDIATE_TIER_COUNT)
-        for (v in immediate) {
+        // Pass 1: Lightweight fast-start on +1..+3 (resumes from partial bytes if present)
+        for (v in upcoming.take(FAST_START_COUNT)) {
+            coroutineContext.ensureActive()
+            warmSingleVideo(
+                ctx = appCtx,
+                dataSourceFactory = dataSourceFactory,
+                diskCache = diskCache,
+                video = v,
+                mp4TargetBytes = FAST_START_BYTES,
+                hlsSegmentsToWarm = 1
+            )
+        }
+
+        // Pass 2A: Resume +1..+4 from exact cached offset until full file (up to 35 MB)
+        for (v in upcoming.take(IMMEDIATE_TIER_COUNT)) {
             coroutineContext.ensureActive()
             warmSingleVideo(
                 ctx = appCtx,
@@ -157,14 +189,14 @@ object MediaCache {
             )
         }
 
-        // Tier 2: Remaining lookahead videos (+4..+10), bounded 2-worker parallel warmup
+        // Pass 2B: Resume +5..+12 (bounded 2 workers) up to 10 MB each
         val secondary = upcoming.drop(IMMEDIATE_TIER_COUNT)
         if (secondary.isNotEmpty()) {
-            val semaphore = Semaphore(permits = 2)
+            val sem = Semaphore(permits = 2)
             coroutineScope {
                 secondary.map { v ->
                     async(Dispatchers.IO) {
-                        semaphore.withPermit {
+                        sem.withPermit {
                             coroutineContext.ensureActive()
                             warmSingleVideo(
                                 ctx = appCtx,
@@ -200,6 +232,19 @@ object MediaCache {
         }
     }
 
+    private fun cachedPrefixBytes(diskCache: SimpleCache, cacheKey: String): Long {
+        val spans = runCatching { diskCache.getCachedSpans(cacheKey) }.getOrNull() ?: return 0L
+        var contiguous = 0L
+        for (span in spans.sortedBy { it.position }) {
+            if (span.position <= contiguous) {
+                contiguous = maxOf(contiguous, span.position + span.length)
+            } else {
+                break
+            }
+        }
+        return contiguous
+    }
+
     private suspend fun warmSingleVideo(
         ctx: Context,
         dataSourceFactory: CacheDataSource.Factory,
@@ -213,18 +258,20 @@ object MediaCache {
 
         val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true)
         if (isAlreadyWarmed(diskCache, video.id, resolvedUrl, isHls, mp4TargetBytes)) {
-            // Head is warm; an older warm may still miss the MP4 tail (moov atom), so top it up once.
             if (!isHls && !isTailWarmed(video.id, resolvedUrl)) {
                 val tail = warmMp4Tail(dataSourceFactory, resolvedUrl)
                 if (tail > 0L) {
+                    val prevBytes = cachedPrefixBytes(diskCache, resolvedUrl)
+                        .coerceAtLeast(stateMutex.withLock { records[video.id]?.cachedBytes ?: mp4TargetBytes })
                     recordWarmup(
                         ctx = ctx,
                         record = PrefetchRecord(
                             videoId = video.id,
                             resolvedUrl = resolvedUrl,
-                            cachedBytes = mp4TargetBytes,
+                            cachedBytes = prevBytes,
                             hlsWarmed = false,
                             tailWarmed = true,
+                            fullyCached = false,
                             updatedAtMs = System.currentTimeMillis()
                         )
                     )
@@ -233,50 +280,97 @@ object MediaCache {
             return
         }
 
-        var warmedBytes = 0L
-        var hlsSuccess = false
-        var tailSuccess = false
-
-        if (isHls) {
-            val (hlsBytes, ok) = warmHlsStream(
-                dataSourceFactory = dataSourceFactory,
-                masterUrl = resolvedUrl,
-                segmentsToWarm = hlsSegmentsToWarm
-            )
-            warmedBytes = hlsBytes
-            hlsSuccess = ok
-        } else {
-            val (bytes, _) = readIntoCache(
-                factory = dataSourceFactory,
-                url = resolvedUrl,
-                maxBytes = mp4TargetBytes,
-                captureBytes = false
-            )
-            warmedBytes = bytes
-            // The moov atom of on-device-muxed MP4s sits at the END of the file, so the player's first
-            // read is a range request to the tail. Warm it too, or even a fully head-warmed clip stalls.
-            tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
-        }
-
-        if (warmedBytes > 0L) {
-            recordWarmup(
-                ctx = ctx,
-                record = PrefetchRecord(
-                    videoId = video.id,
-                    resolvedUrl = resolvedUrl,
-                    cachedBytes = warmedBytes,
-                    hlsWarmed = hlsSuccess,
-                    tailWarmed = tailSuccess,
-                    updatedAtMs = System.currentTimeMillis()
+        if (!inFlightUrls.add(resolvedUrl)) return
+        try {
+            if (isHls) {
+                val (hlsBytes, ok) = warmHlsStream(
+                    dataSourceFactory = dataSourceFactory,
+                    masterUrl = resolvedUrl,
+                    segmentsToWarm = hlsSegmentsToWarm
                 )
-            )
+                if (hlsBytes > 0L) {
+                    recordWarmup(
+                        ctx = ctx,
+                        record = PrefetchRecord(
+                            videoId = video.id,
+                            resolvedUrl = resolvedUrl,
+                            cachedBytes = hlsBytes,
+                            hlsWarmed = ok,
+                            tailWarmed = false,
+                            fullyCached = false,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+                return
+            }
+
+            // Resume strictly from the exact contiguous byte already cached on disk
+            var currentPos = cachedPrefixBytes(diskCache, resolvedUrl)
+            var tailSuccess = isTailWarmed(video.id, resolvedUrl)
+            var hitEof = false
+
+            if (currentPos < mp4TargetBytes) {
+                while (currentPos < mp4TargetBytes && !hitEof) {
+                    coroutineContext.ensureActive()
+                    val stepMax = minOf(CHUNK_BYTES, mp4TargetBytes - currentPos)
+                    val res = readFromOffsetIntoCache(
+                        factory = dataSourceFactory,
+                        url = resolvedUrl,
+                        offset = currentPos,
+                        maxBytes = stepMax,
+                        captureBytes = false
+                    )
+                    hitEof = res.hitEof
+                    val updatedPrefix = maxOf(currentPos + res.bytes, cachedPrefixBytes(diskCache, resolvedUrl))
+                    if (hitEof && updatedPrefix > 0L) {
+                        tailSuccess = true
+                    } else if (!tailSuccess && updatedPrefix > 0L) {
+                        tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
+                    }
+                    if (res.bytes > 0L || hitEof) {
+                        currentPos = updatedPrefix
+                        recordWarmup(
+                            ctx = ctx,
+                            record = PrefetchRecord(
+                                videoId = video.id,
+                                resolvedUrl = resolvedUrl,
+                                cachedBytes = currentPos,
+                                hlsWarmed = false,
+                                tailWarmed = tailSuccess,
+                                fullyCached = hitEof,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    } else {
+                        break
+                    }
+                }
+            } else if (!tailSuccess) {
+                tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
+                if (tailSuccess) {
+                    recordWarmup(
+                        ctx = ctx,
+                        record = PrefetchRecord(
+                            videoId = video.id,
+                            resolvedUrl = resolvedUrl,
+                            cachedBytes = currentPos,
+                            hlsWarmed = false,
+                            tailWarmed = true,
+                            fullyCached = false,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+        } finally {
+            inFlightUrls.remove(resolvedUrl)
         }
     }
 
     /**
-     * Cache the last [MP4_TAIL_BYTES] of an MP4 so the moov atom lookup during player prepare() hits
-     * SimpleCache instead of the network. Files smaller than the tail window are already fully cached
-     * by the head warm.
+     * Cache the last [MP4_TAIL_BYTES] of a large MP4 when the file exceeds the currently cached prefix,
+     * so moov-at-end lookup hits SimpleCache instead of the network.
      */
     private suspend fun warmMp4Tail(
         dataSourceFactory: CacheDataSource.Factory,
@@ -317,8 +411,8 @@ object MediaCache {
         runCatching {
             val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "HEAD"
-                connectTimeout = 8000
-                readTimeout = 8000
+                connectTimeout = 6000
+                readTimeout = 6000
             }
             try {
                 if (conn.responseCode in 200..299) conn.getHeaderFieldLong("Content-Length", -1L) else -1L
@@ -331,7 +425,7 @@ object MediaCache {
     private suspend fun isTailWarmed(videoId: String, resolvedUrl: String): Boolean {
         val now = System.currentTimeMillis()
         val rec = stateMutex.withLock { records[videoId] }
-        return rec != null && rec.resolvedUrl == resolvedUrl && rec.tailWarmed && (now - rec.updatedAtMs) < RECORD_TTL_MS
+        return rec != null && rec.resolvedUrl == resolvedUrl && (rec.tailWarmed || rec.fullyCached) && (now - rec.updatedAtMs) < RECORD_TTL_MS
     }
 
     private suspend fun warmHlsStream(
@@ -340,30 +434,33 @@ object MediaCache {
         segmentsToWarm: Int
     ): Pair<Long, Boolean> {
         var totalBytes = 0L
-        val (masterLen, masterRaw) = readIntoCache(
+        val masterRes = readFromOffsetIntoCache(
             factory = dataSourceFactory,
             url = masterUrl,
+            offset = 0L,
             maxBytes = 512L * 1024,
             captureBytes = true
         )
-        totalBytes += masterLen
+        totalBytes += masterRes.bytes
+        val masterRaw = masterRes.captured
         if (masterRaw == null || masterRaw.isEmpty()) return totalBytes to false
 
         val masterText = masterRaw.toString(Charsets.UTF_8)
-        // If master playlist points to variant playlists, select the highest-bitrate variant to match highQualityTrackSelector
         val variantUrl = pickHighestBandwidthVariant(masterUrl, masterText)
         val playlistUrl: String
         val playlistText: String
 
         if (variantUrl != null) {
             coroutineContext.ensureActive()
-            val (varLen, varRaw) = readIntoCache(
+            val varRes = readFromOffsetIntoCache(
                 factory = dataSourceFactory,
                 url = variantUrl,
+                offset = 0L,
                 maxBytes = 1024L * 1024,
                 captureBytes = true
             )
-            totalBytes += varLen
+            totalBytes += varRes.bytes
+            val varRaw = varRes.captured
             if (varRaw == null || varRaw.isEmpty()) return totalBytes to false
             playlistUrl = variantUrl
             playlistText = varRaw.toString(Charsets.UTF_8)
@@ -375,26 +472,28 @@ object MediaCache {
         val (initMapUrl, segmentUrls) = extractSegments(playlistUrl, playlistText, segmentsToWarm)
         if (initMapUrl != null) {
             coroutineContext.ensureActive()
-            val (mapLen, _) = readIntoCache(
+            val mapRes = readFromOffsetIntoCache(
                 factory = dataSourceFactory,
                 url = initMapUrl,
+                offset = 0L,
                 maxBytes = HLS_SEGMENT_MAX_BYTES,
                 captureBytes = false
             )
-            totalBytes += mapLen
+            totalBytes += mapRes.bytes
         }
 
         var warmedSegs = 0
         for (segUrl in segmentUrls) {
             coroutineContext.ensureActive()
-            val (segLen, _) = readIntoCache(
+            val segRes = readFromOffsetIntoCache(
                 factory = dataSourceFactory,
                 url = segUrl,
+                offset = 0L,
                 maxBytes = HLS_SEGMENT_MAX_BYTES,
                 captureBytes = false
             )
-            totalBytes += segLen
-            if (segLen > 0L) warmedSegs++
+            totalBytes += segRes.bytes
+            if (segRes.bytes > 0L) warmedSegs++
         }
 
         return totalBytes to (warmedSegs > 0)
@@ -453,32 +552,46 @@ object MediaCache {
         null
     }
 
-    private suspend fun readIntoCache(
+    private suspend fun readFromOffsetIntoCache(
         factory: CacheDataSource.Factory,
         url: String,
+        offset: Long,
         maxBytes: Long,
         captureBytes: Boolean
-    ): Pair<Long, ByteArray?> {
+    ): ReadCacheResult {
         var src: DataSource? = null
         return try {
             src = factory.createDataSource()
-            src.open(DataSpec.Builder().setUri(Uri.parse(url)).build())
+            src.open(
+                DataSpec.Builder()
+                    .setUri(Uri.parse(url))
+                    .setPosition(offset.coerceAtLeast(0L))
+                    .build()
+            )
             val buf = ByteArray(64 * 1024)
             val baos = if (captureBytes) ByteArrayOutputStream() else null
             var total = 0L
+            var hitEof = false
             while (total < maxBytes) {
                 coroutineContext.ensureActive()
                 val toRead = minOf(buf.size.toLong(), maxBytes - total).toInt()
                 val r = src.read(buf, 0, toRead)
-                if (r < 0) break
+                if (r < 0) {
+                    hitEof = true
+                    break
+                }
                 total += r
                 baos?.write(buf, 0, r)
             }
-            total to baos?.toByteArray()
+            ReadCacheResult(total, baos?.toByteArray(), hitEof)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            // HTTP 416 at offset > 0 means the cached prefix already reaches the exact end of the remote file
+            if (e.responseCode == 416 && offset > 0L) ReadCacheResult(0L, null, true)
+            else ReadCacheResult(0L, null, false)
         } catch (_: Exception) {
-            0L to null
+            ReadCacheResult(0L, null, false)
         } finally {
             runCatching { src?.close() }
         }
@@ -493,14 +606,18 @@ object MediaCache {
     ): Boolean {
         val now = System.currentTimeMillis()
         val rec = stateMutex.withLock { records[videoId] }
-        if (rec != null && rec.resolvedUrl == resolvedUrl && (now - rec.updatedAtMs) < RECORD_TTL_MS) {
-            val diskBytes = runCatching {
-                diskCache.getCachedBytes(resolvedUrl, 0L, if (isHls) Long.MAX_VALUE else minBytes)
-            }.getOrDefault(0L)
-            val valid = if (isHls) rec.hlsWarmed && diskBytes > 0L else rec.cachedBytes >= minBytes && diskBytes >= minBytes
-            if (valid) return true
+        if (isHls) {
+            if (rec != null && rec.resolvedUrl == resolvedUrl && (now - rec.updatedAtMs) < RECORD_TTL_MS) {
+                val diskBytes = runCatching { diskCache.getCachedBytes(resolvedUrl, 0L, Long.MAX_VALUE) }.getOrDefault(0L)
+                if (rec.hlsWarmed && diskBytes > 0L) return true
+            }
+            return false
         }
-        return false
+        val prefix = cachedPrefixBytes(diskCache, resolvedUrl)
+        if (rec != null && rec.resolvedUrl == resolvedUrl && (now - rec.updatedAtMs) < RECORD_TTL_MS && rec.fullyCached) {
+            if (rec.cachedBytes > 0L && prefix >= rec.cachedBytes) return true
+        }
+        return prefix >= minBytes
     }
 
     private suspend fun ensureLoaded(ctx: Context) {
@@ -527,6 +644,7 @@ object MediaCache {
                                 cachedBytes = o.optLong("bytes", 0L),
                                 hlsWarmed = o.optBoolean("hls", false),
                                 tailWarmed = o.optBoolean("tail", false),
+                                fullyCached = o.optBoolean("full", false),
                                 updatedAtMs = ts
                             )
                         }
@@ -554,6 +672,7 @@ object MediaCache {
                         put("bytes", r.cachedBytes)
                         put("hls", r.hlsWarmed)
                         put("tail", r.tailWarmed)
+                        put("full", r.fullyCached)
                         put("ts", r.updatedAtMs)
                     }
                 )

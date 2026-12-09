@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +31,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -36,6 +42,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -230,10 +237,10 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(FeedSeparatorColor)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
-        // Top Brand + Actions Header (matching screenshot layout in Mawj Al-Barq colors)
+        // Top Brand + Actions Header
         Row(
             Modifier
                 .fillMaxWidth()
@@ -241,14 +248,42 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "موج البرق",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = Cairo,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.logo_mark),
+                        contentDescription = "موج البرق",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                }
+                Column {
+                    Text(
+                        "المنشورات",
+                        color = Ink,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo
+                    )
+                    Text(
+                        "مجتمع موج البرق",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = Tajawal
+                    )
+                }
+            }
             HeaderIconBtn(Icons.Filled.Add, "منشور جديد", "posts_create_button") {
                 if (App.loggedIn) {
                     autoPickPhoto = false
@@ -327,23 +362,35 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
             Modifier.weight(1f).nestedScroll(conn),
             contentPadding = PaddingValues(bottom = 86.dp)
         ) {
-            // Composer Strip: Avatar + "بم تفكر؟" pill + Green Photo Icon
+            // Elevated Composer Card
             item(key = "composer") {
+                val cardShape = RoundedCornerShape(20.dp)
                 Row(
                     Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clip(cardShape)
                         .background(surf)
+                        .border(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f), cardShape)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Avatar(App.avatar, App.name.ifBlank { "م" }, 40)
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .border(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape)
+                            .padding(2.dp)
+                    ) {
+                        Avatar(App.avatar, App.name.ifBlank { "م" }, 38)
+                    }
                     Spacer(Modifier.width(10.dp))
                     Box(
                         Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .border(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                             .clickable {
                                 if (App.loggedIn) {
                                     autoPickPhoto = false
@@ -351,32 +398,54 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                                 } else onNeedLogin()
                             }
                             .testTag("posts_composer_pill")
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 15.dp, vertical = 10.dp)
                     ) {
-                        Text("بم تفكر؟", color = if (Pal.isDark) Color(0xFFD6DCE6) else Color(0xFF4B5563), fontSize = 15.sp, fontFamily = Tajawal)
+                        Text("شارك أفكارك مع المجتمع...", color = muted, fontSize = 13.5.sp, fontFamily = Tajawal)
                     }
-                    Spacer(Modifier.width(6.dp))
-                    IconButton(
-                        onClick = {
-                            if (App.loggedIn) {
-                                autoPickPhoto = true
-                                composing = true
-                            } else onNeedLogin()
-                        },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("posts_composer_photo")
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(GalleryGreen.copy(alpha = 0.14f))
+                            .border(0.85.dp, GalleryGreen.copy(alpha = 0.35f), CircleShape)
+                            .clickable {
+                                if (App.loggedIn) {
+                                    autoPickPhoto = true
+                                    composing = true
+                                } else onNeedLogin()
+                            }
+                            .testTag("posts_composer_photo"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.PhotoLibrary, "إضافة صورة", tint = GalleryGreen, modifier = Modifier.size(25.dp))
+                        Icon(Icons.Filled.PhotoLibrary, "إضافة صورة", tint = GalleryGreen, modifier = Modifier.size(20.dp))
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(7.dp).background(FeedSeparatorColor))
             }
 
-            // Tall Vertical Stories Strip
+            // Elevated Stories Card
             item(key = "stories") {
-                Box(Modifier.fillMaxWidth().background(surf).padding(vertical = 10.dp)) {
+                val cardShape = RoundedCornerShape(20.dp)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .clip(cardShape)
+                        .background(surf)
+                        .border(0.85.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f), cardShape)
+                        .padding(vertical = 10.dp)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        Text("القصص اليومية", color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                    }
                     StoriesStrip(onNeedLogin = onNeedLogin, tallCards = true)
                 }
-                Box(Modifier.fillMaxWidth().height(7.dp).background(FeedSeparatorColor))
             }
 
             when {
@@ -463,7 +532,6 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                             )
                         }
                     )
-                    Box(Modifier.fillMaxWidth().height(7.dp).background(FeedSeparatorColor))
                 }
             }
                 if (morePosts && searchQuery.isBlank() && visiblePosts != null) item(key = "more_posts") {
@@ -571,10 +639,10 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
-                        onClick = { pick.launch("image/*") },
+                        onClick = { PermissionHub.requestMediaLibrary(ctx) { pick.launch("image/*") } },
                         enabled = !busy,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).testTag("post_compose_pick_image")
                     ) {
                         Icon(Icons.Filled.PhotoLibrary, null, tint = GalleryGreen, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -621,12 +689,13 @@ private fun HeaderIconBtn(icon: ImageVector, desc: String, tag: String, onClick:
         Modifier
             .size(38.dp)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
+            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), CircleShape)
             .clickable(onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(20.dp))
+        Icon(icon, desc, tint = Ink, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -650,61 +719,95 @@ private fun PostFeedItem(
     val primary = MaterialTheme.colorScheme.primary
     val isFollowing = Feed.following[p.userId] == true
     var expanded by remember(p.id) { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(20.dp)
 
-    Column(Modifier.fillMaxWidth().background(surf)) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .clip(cardShape)
+            .background(surf)
+            .border(
+                width = if (p.pinned) 1.1.dp else 0.85.dp,
+                color = if (p.pinned) primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
+                shape = cardShape
+            )
+    ) {
         // Post Header
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.clickable(onClick = onAuthorClick)) {
-                Avatar(p.avatar, p.author, 42)
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .then(
+                        if (p.verified || p.pinned) Modifier.border(1.5.dp, primary.copy(alpha = 0.65f), CircleShape).padding(2.dp)
+                        else Modifier
+                    )
+                    .clickable(onClick = onAuthorClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Avatar(p.avatar, p.author, 40)
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         p.author,
                         color = Ink,
                         fontFamily = Cairo,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false).clickable(onClick = onAuthorClick)
                     )
                     if (p.verified) {
-                        Spacer(Modifier.width(4.dp))
                         Icon(Icons.Filled.Verified, "موثق", tint = primary, modifier = Modifier.size(15.dp))
                     }
                     if (p.userId.isNotBlank() && p.userId != App.userId) {
-                        Text(" · ", color = muted, fontSize = 14.sp)
                         Text(
                             if (isFollowing) "تتابعه" else "متابعة",
                             color = if (isFollowing) muted else primary,
                             fontFamily = Cairo,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.clickable(onClick = onFollow)
+                            fontSize = 11.5.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isFollowing) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else primary.copy(alpha = 0.14f))
+                                .clickable(onClick = onFollow)
+                                .padding(horizontal = 9.dp, vertical = 2.dp)
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (p.pinned) {
-                        Text("مثبت · ", color = primary, fontSize = 11.sp, fontFamily = Cairo)
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(primary.copy(alpha = 0.15f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(Icons.Filled.PushPin, null, tint = primary, modifier = Modifier.size(10.dp))
+                            Text("مثبت", color = primary, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                        }
                     }
                     if (p.at.isNotBlank()) {
-                        Text(p.at, color = muted, fontSize = 12.sp)
-                        Text(" · ", color = muted, fontSize = 12.sp)
+                        Text(p.at, color = muted, fontSize = 11.5.sp)
                     }
-                    Icon(Icons.Filled.Public, "عام", tint = muted, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Filled.Public, "عام", tint = muted.copy(alpha = 0.8f), modifier = Modifier.size(12.dp))
                 }
             }
             IconButton(onClick = onReport, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.Filled.MoreHoriz, "خيارات", tint = muted, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.MoreHoriz, "خيارات", tint = muted, modifier = Modifier.size(21.dp))
             }
             IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.Filled.Close, "إخفاء", tint = muted, modifier = Modifier.size(21.dp))
+                Icon(Icons.Filled.Close, "إخفاء", tint = muted, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -714,7 +817,7 @@ private fun PostFeedItem(
                 buildAnnotatedString {
                     append(p.text)
                     Regex("#[\\p{L}\\p{N}_]+").findAll(p.text).forEach { m ->
-                        addStyle(SpanStyle(color = primary, fontWeight = FontWeight.Medium), m.range.first, m.range.last + 1)
+                        addStyle(SpanStyle(color = primary, fontWeight = FontWeight.SemiBold), m.range.first, m.range.last + 1)
                     }
                 }
             }
@@ -723,23 +826,23 @@ private fun PostFeedItem(
                 Modifier
                     .fillMaxWidth()
                     .clickable { expanded = !expanded }
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 14.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = annotated,
                     color = Ink,
                     fontSize = 15.sp,
-                    lineHeight = 22.sp,
+                    lineHeight = 22.5.sp,
                     maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (needsTruncate) {
-                    Text("عرض المزيد...", color = muted, fontSize = 13.sp, fontFamily = Cairo, modifier = Modifier.padding(top = 2.dp))
+                    Text("عرض المزيد...", color = primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo, modifier = Modifier.padding(top = 3.dp))
                 }
             }
         }
 
-        // Full-Width Edge-to-Edge Media
+        // Rounded Inset Media
         if (p.mediaType == "image" && p.mediaUrl != null) {
             Spacer(Modifier.height(6.dp))
             AsyncImage(
@@ -747,7 +850,9 @@ private fun PostFeedItem(
                 contentDescription = p.text.ifBlank { "صورة المنشور" },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 440.dp)
+                    .padding(horizontal = 12.dp)
+                    .heightIn(min = 180.dp, max = 420.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(if (Pal.isDark) Color(0xFF0A0E14) else Color(0xFFE5E9F0))
                     .clickable { onImageClick(p.mediaUrl) },
                 contentScale = ContentScale.Crop
@@ -757,7 +862,9 @@ private fun PostFeedItem(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .padding(horizontal = 12.dp)
+                    .height(240.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Color.Black)
                     .clickable(onClick = onVideoClick),
                 contentAlignment = Alignment.Center
@@ -768,14 +875,27 @@ private fun PostFeedItem(
                 }
                 Box(
                     Modifier
-                        .size(58.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
-                        .background(Color(0x99000000))
-                        .border(1.dp, Color(0x55FFFFFF), CircleShape),
+                        .background(Color(0xA60E131B))
+                        .border(1.2.dp, primary.copy(alpha = 0.8f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.PlayArrow, "تشغيل الفيديو", tint = Color.White, modifier = Modifier.size(34.dp))
+                    Icon(Icons.Filled.PlayArrow, "تشغيل الفيديو", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
+                Text(
+                    "فيديو",
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = Cairo,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0x990B0F17))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                )
             }
         }
 
@@ -788,45 +908,47 @@ private fun PostFeedItem(
                 if (p.likes > 0) {
                     Box(
                         Modifier
-                            .size(18.dp)
+                            .size(19.dp)
                             .clip(CircleShape)
-                            .background(primary),
+                            .background(Brush.linearGradient(listOf(primary, MaterialTheme.colorScheme.secondary))),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Filled.ThumbUp, null, tint = Color.Black, modifier = Modifier.size(11.dp))
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text("${p.likes}", color = muted, fontSize = 13.sp)
+                    Text("${p.likes}", color = muted, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
                 Spacer(Modifier.weight(1f))
                 if (p.comments > 0) {
                     Text(
                         "${p.comments} تعليق",
                         color = muted,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         modifier = Modifier.clickable(onClick = onComment)
                     )
                 }
             }
         } else {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         HorizontalDivider(
-            Modifier.padding(horizontal = 12.dp),
+            Modifier.padding(horizontal = 14.dp),
             thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
         )
 
-        // 4-Action Bottom Bar
+        // 4-Action Bottom Bar with subtle pill highlight & spring bounce
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             PostActionItem(
                 icon = if (p.liked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
                 label = "أعجبني",
                 tint = if (p.liked) primary else muted,
+                activeBg = if (p.liked) primary.copy(alpha = 0.13f) else Color.Transparent,
                 modifier = Modifier.weight(1f),
                 onClick = onLike
             )
@@ -841,6 +963,7 @@ private fun PostFeedItem(
                 icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                 label = if (saved) "محفوظ" else "حفظ",
                 tint = if (saved) MaterialTheme.colorScheme.secondary else muted,
+                activeBg = if (saved) MaterialTheme.colorScheme.secondary.copy(alpha = 0.13f) else Color.Transparent,
                 modifier = Modifier.weight(1f),
                 onClick = onSave
             )
@@ -860,21 +983,28 @@ private fun PostActionItem(
     icon: ImageVector,
     label: String,
     tint: Color,
+    activeBg: Color = Color.Transparent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val sc = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
     Row(
         modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(activeBg)
+            .clickable {
+                scope.launch { sc.animateTo(1.22f, tween(95)); sc.animateTo(1f, spring()) }
+                onClick()
+            }
+            .padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, label, tint = tint, modifier = Modifier.size(19.dp))
+        Icon(icon, label, tint = tint, modifier = Modifier.size(18.dp).scale(sc.value))
         Spacer(Modifier.width(5.dp))
-        Text(label, color = tint, fontSize = 13.sp, fontFamily = Cairo, maxLines = 1)
+        Text(label, color = tint, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, fontFamily = Cairo, maxLines = 1)
     }
 }
 

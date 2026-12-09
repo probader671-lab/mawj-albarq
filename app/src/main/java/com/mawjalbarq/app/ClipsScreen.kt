@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -73,6 +74,15 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private class ClipSlotState(val player: ExoPlayer) {
+    var assignedId by mutableStateOf<String?>(null)
+    var renderedId by mutableStateOf<String?>(null)
+    var isBuffering by mutableStateOf(false)
+    var isPlaying by mutableStateOf(false)
+    var loadErr by mutableStateOf(false)
+    var retriedId by mutableStateOf<String?>(null)
+}
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -104,62 +114,118 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     // so the playlist builds around the tapped clip instead of page 0 + jump (double load, black flicker).
     val startPage = remember { Feed.jumpTo?.coerceIn(0, (Feed.videos.size - 1).coerceAtLeast(0)) ?: 0 }
     val pager = rememberPagerState(initialPage = startPage) { videos.size }
-    val player = remember {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 90_000, 250, 500)
-            .build()
-        ExoPlayer.Builder(ctx)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
-            .build()
-            .apply { repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true; Media.withMp4Fallback(this) }
+    val slots = remember {
+        Array(2) {
+            val loadControl = DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 60_000, 50, 150)
+                .setBackBuffer(10_000, true)
+                .build()
+            ClipSlotState(
+                ExoPlayer.Builder(ctx)
+                    .setLoadControl(loadControl)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
+                    .build()
+                    .apply {
+                        repeatMode = Player.REPEAT_MODE_ONE
+                        playWhenReady = false
+                    }
+            )
+        }
     }
-    var isBuffering by remember { mutableStateOf(true) }
-    var isPlaying by remember { mutableStateOf(true) }
-    // id of the video CONFIRMED playing on screen (position advanced past 150 ms). Until it matches the page,
-    // a black cover hides the previous clip: onRenderedFirstFrame alone cannot be trusted, because switching
-    // items re-renders the PREVIOUS clip's last decoded frame onto a fresh surface and still fires the callback.
-    var renderedFor by remember { mutableStateOf<String?>(null) }
-    // Current clip failed to load (network/cache/404). Black cover must not spin forever: auto-retry once,
-    // then show an error with a manual retry. Also lifted by the 8s timeout below.
-    var loadErr by remember { mutableStateOf(false) }
-    var retriedFor by remember { mutableStateOf<String?>(null) }
-    // Index in videos[] that playlist slot 0 currently holds; -1 = no playlist built yet.
-    // The sliding 3-item window lets ExoPlayer prebuffer the next clips during playback.
-    var playlistBase by remember { mutableIntStateOf(-1) }
 
-    DisposableEffect(player) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
-            override fun onPlaybackStateChanged(state: Int) { isBuffering = state == Player.STATE_BUFFERING }
-            override fun onPlayerError(error: PlaybackException) {
-                val cid = player.currentMediaItem?.mediaId
-                if (retriedFor != cid) { retriedFor = cid; loadErr = false; player.prepare() }
-                else { loadErr = true; isBuffering = false }
+    val cur = pager.currentPage.coerceIn(0, (videos.size - 1).coerceAtLeast(0))
+    val settled = pager.settledPage.coerceIn(0, (videos.size - 1).coerceAtLeast(0))
+    val curId = videos[cur].id
+    val curState = rememberUpdatedState(cur)
+    val activeSlot = slots[cur and 1]
+    val activePlayer = activeSlot.player
+
+    DisposableEffect(Unit) {
+        val listeners = Array(2) { idx ->
+            val s = slots[idx]
+            val p = s.player
+            val listener = object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (mediaItem?.mediaId != s.renderedId) {
+                        s.renderedId = null
+                    }
+                }
+                override fun onRenderedFirstFrame() {
+                    val mid = p.currentMediaItem?.mediaId
+                    if (mid != null && mid == s.assignedId) {
+                        s.renderedId = mid
+                        s.loadErr = false
+                        s.isBuffering = false
+                    }
+                }
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    s.isPlaying = playing
+                    val mid = p.currentMediaItem?.mediaId
+                    if (playing && mid != null && mid == s.assignedId && p.currentPosition > 0L) {
+                        s.renderedId = mid
+                        s.loadErr = false
+                    }
+                }
+                override fun onPlaybackStateChanged(state: Int) {
+                    s.isBuffering = state == Player.STATE_BUFFERING
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    val isActive = idx == (curState.value and 1)
+                    val uri = p.currentMediaItem?.localConfiguration?.uri?.toString()
+                    val fallback = uri?.let { Media.mp4Url(it) }
+                    if (isActive && fallback != null && fallback != uri) {
+                        p.setMediaItem(
+                            MediaItem.Builder().setMediaId(p.currentMediaItem?.mediaId ?: "").setUri(fallback).build()
+                        )
+                        p.prepare()
+                        return
+                    }
+                    if (isActive) {
+                        val cid = p.currentMediaItem?.mediaId ?: s.assignedId
+                        if (s.retriedId != cid) {
+                            s.retriedId = cid
+                            s.loadErr = false
+                            p.prepare()
+                        } else {
+                            s.loadErr = true
+                            s.isBuffering = false
+                        }
+                    } else {
+                        // Standby pre-decode failure stays silent; primary activation will prepare cleanly if visited
+                        s.isBuffering = false
+                        s.assignedId = null
+                        s.renderedId = null
+                    }
+                }
+            }
+            p.addListener(listener)
+            listener
+        }
+        onDispose {
+            for (idx in 0..1) {
+                val p = slots[idx].player
+                p.removeListener(listeners[idx])
+                p.clearVideoSurface()
+                QuranBg.release(ctx, p)
+                p.release()
             }
         }
-        player.addListener(listener)
-        onDispose {
-            player.removeListener(listener)
-            player.clearVideoSurface()
-            QuranBg.release(ctx, player)
-            player.release()
-        }
     }
 
-    // Resuming the app restarts a clip we paused on the way out; without this the video stays frozen
-    // (and can show plain black after the surface was recreated) until the user taps.
+    var userPaused by remember(curId) { mutableStateOf(false) }
     var pausedByLife by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_PAUSE && !(videos.getOrNull(pager.currentPage)?.isQuran == true && QuranPrefs.enabled(ctx))) {
-                pausedByLife = player.playWhenReady
-                player.playWhenReady = false
+            val p = slots[curState.value and 1].player
+            if (e == Lifecycle.Event.ON_PAUSE && !(videos.getOrNull(curState.value)?.isQuran == true && QuranPrefs.enabled(ctx))) {
+                pausedByLife = p.playWhenReady
+                p.playWhenReady = false
+                slots[1 - (curState.value and 1)].player.playWhenReady = false
             }
             if (e == Lifecycle.Event.ON_RESUME && pausedByLife) {
                 pausedByLife = false
-                if (Feed.activeVideo == null) player.playWhenReady = true
+                if (Feed.activeVideo == null && !userPaused) p.playWhenReady = true
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -167,7 +233,13 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     }
 
     LaunchedEffect(Feed.activeVideo) {
-        if (Feed.activeVideo != null) player.playWhenReady = false
+        if (Feed.activeVideo != null) {
+            slots[0].player.playWhenReady = false
+            slots[1].player.playWhenReady = false
+        } else {
+            val p = slots[curState.value and 1].player
+            p.playWhenReady = !userPaused
+        }
     }
 
     LaunchedEffect(Feed.jumpTo) {
@@ -181,8 +253,6 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         }
     }
 
-    val cur = pager.settledPage.coerceAtMost(videos.size - 1)
-    val curId = videos[cur].id
     var speed by remember { mutableFloatStateOf(1f) }
     var uiStyle by remember { mutableStateOf(ClipStylePrefs.load(ctx)) }
     var hidden by remember { mutableStateOf(false) }
@@ -199,13 +269,13 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     LaunchedEffect(VolumeHud.unmutePulse) {
         if (VolumeHud.unmutePulse > 0 && muted && Feed.activeVideo == null) {
             muted = false
-            player.volume = 1f
+            slots[curState.value and 1].player.volume = 1f
         }
     }
     LaunchedEffect(VolumeHud.toggleMutePulse) {
         if (VolumeHud.toggleMutePulse > 0 && Feed.activeVideo == null) {
             muted = !muted
-            player.volume = if (muted) 0f else 1f
+            slots[curState.value and 1].player.volume = if (muted) 0f else 1f
         }
     }
 
@@ -219,68 +289,113 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     val tracker = remember { Reco.Tracker() }
     DisposableEffect(Unit) { onDispose { tracker.stop() } }
     LaunchedEffect(curId) { Watch.save(ctx, curId); tracker.switchTo(videos.getOrNull(cur)) }
+
+    // Activate the current clip on its slot immediately (reusing pre-decoded standby whenever already prepared)
     LaunchedEffect(curId) {
-        isBuffering = true
-        renderedFor = null
-        fun mediaItem(v: Video) = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()
-        val fastNext = playlistBase + player.currentMediaItemIndex + 1
-        if (playlistBase >= 0 && cur == fastNext && player.currentMediaItemIndex + 1 < player.mediaItemCount) {
-            // The next clip is already prepared and buffered in the playlist window: instant switch,
-            // no prepare, no decoder cold start. Then slide the window forward.
-            player.seekToNextMediaItem()
-            player.removeMediaItem(0)
-            playlistBase += 1
-            videos.getOrNull(playlistBase + 2)?.let { player.addMediaItem(mediaItem(it)) }
-        } else {
-            // Cold start, backward swipe or a jump: rebuild the 3-item window around the current page
-            val window = videos.drop(cur).take(3).map { mediaItem(it) }
-            player.setMediaItems(window, 0, 0L)
-            player.prepare()
-            playlistBase = cur
+        val v = videos[cur]
+        val other = slots[1 - (cur and 1)]
+        other.player.playWhenReady = false
+        other.player.volume = 0f
+
+        val curItem = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()
+        if (activeSlot.assignedId != v.id) {
+            activeSlot.assignedId = v.id
+            activeSlot.renderedId = null
+            activeSlot.loadErr = false
+            activeSlot.retriedId = null
+            activeSlot.isBuffering = true
+            activeSlot.player.setMediaItem(curItem)
+            activeSlot.player.prepare()
+        } else if (activeSlot.player.playbackState == Player.STATE_IDLE) {
+            activeSlot.loadErr = false
+            activeSlot.isBuffering = true
+            activeSlot.player.prepare()
         }
-        QuranBg.sync(ctx, player, videos[cur].isQuran)
-        player.setPlaybackSpeed(speed)
-        player.volume = if (muted) 0f else 1f
-        player.playWhenReady = Feed.activeVideo == null
+
+        QuranBg.sync(ctx, activeSlot.player, v.isQuran)
+        activeSlot.player.setPlaybackSpeed(speed)
+        activeSlot.player.volume = if (muted) 0f else 1f
+        activeSlot.player.playWhenReady = Feed.activeVideo == null && !userPaused
+
         if (cur >= videos.size - 10 && Feed.hasMore && !Feed.loadingMore) {
             Feed.loadMore(ensureWide = false)
         }
     }
-    // The cover lifts only once the CURRENT clip is genuinely playing: its media item is current and its
-    // position has advanced past 150 ms. The previous clip's stale frame re-render never passes this check
-    // because by the switch its position belongs to the new item (starts at 0).
-    LaunchedEffect(curId) {
-        loadErr = false
+
+    // Fast safety-net watcher so the thumbnail cover lifts as soon as active frames advance
+    LaunchedEffect(curId, activeSlot.assignedId) {
+        activeSlot.loadErr = false
         var waitedMs = 0L
-        while (renderedFor != curId) {
-            if (player.currentMediaItem?.mediaId == curId && player.currentPosition > 150L) { renderedFor = curId; loadErr = false }
-            else {
-                delay(60)
-                waitedMs += 60
-                // 8s without a single rendered frame: something is stuck even if no error surfaced yet
-                if (waitedMs > 8000 && !loadErr) { loadErr = true; isBuffering = false }
+        while (activeSlot.renderedId != curId) {
+            if (activeSlot.player.currentMediaItem?.mediaId == curId && activeSlot.player.currentPosition > 25L) {
+                activeSlot.renderedId = curId
+                activeSlot.loadErr = false
+                activeSlot.isBuffering = false
+            } else {
+                delay(40)
+                if (!userPaused && Feed.activeVideo == null) {
+                    waitedMs += 40
+                    if (waitedMs > 10_000L && !activeSlot.loadErr) {
+                        activeSlot.loadErr = true
+                        activeSlot.isBuffering = false
+                    }
+                }
             }
         }
     }
-    // Warm the next clips only after the current one is on screen, so the playing video gets the bandwidth first
-    LaunchedEffect(curId, videos.size, renderedFor) {
-        if (renderedFor == curId) MediaCache.smartPrefetchNext(ctx, videos, cur, lookahead = 10)
+
+    // Once settled on current page, pre-prepare & decode frame 0 of the next clip in the standby slot
+    LaunchedEffect(settled, curId, videos.size, Feed.activeVideo) {
+        if (settled != cur || Feed.activeVideo != null) return@LaunchedEffect
+        val nextV = videos.getOrNull(cur + 1)
+        val standby = slots[1 - (cur and 1)]
+        if (activeSlot.renderedId != curId) {
+            // Give the active clip up to 250ms priority before decoding the standby frame
+            delay(250)
+        }
+        if (nextV == null) {
+            standby.assignedId = null
+            standby.renderedId = null
+            standby.player.stop()
+            standby.player.clearMediaItems()
+        } else if (standby.assignedId != nextV.id) {
+            standby.assignedId = nextV.id
+            standby.renderedId = null
+            standby.loadErr = false
+            standby.retriedId = null
+            standby.isBuffering = false
+            standby.player.playWhenReady = false
+            standby.player.volume = 0f
+            standby.player.setMediaItem(
+                MediaItem.Builder().setMediaId(nextV.id).setUri(Uri.parse(Media.playUrl(nextV.url, nextV.duration))).build()
+            )
+            standby.player.prepare()
+        }
     }
+
+    // Start local full-file pre-saving of upcoming clips & thumbnails immediately without canceling mid-tap
+    LaunchedEffect(curId, videos.size) {
+        if (activeSlot.renderedId != curId) delay(350)
+        MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 12)
+    }
+
     LaunchedEffect(curId) {
         while (true) {
             delay(1500)
-            val d = player.duration
-            if (d > 0) Watch.savePos(ctx, curId, (player.currentPosition.toFloat() / d).coerceIn(0f, 1f))
+            val d = activePlayer.duration
+            if (d > 0) Watch.savePos(ctx, curId, (activePlayer.currentPosition.toFloat() / d).coerceIn(0f, 1f))
         }
     }
     var hapticPageArmed by remember { mutableStateOf(false) }
     LaunchedEffect(cur) {
-        Ui.deep = cur >= 5
         if (hapticPageArmed) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         else hapticPageArmed = true
     }
+    LaunchedEffect(cur, uiStyle) {
+        Ui.deep = cur >= 5 || uiStyle == ClipUiStyle.X_PILL
+    }
     DisposableEffect(Unit) { onDispose { Ui.deep = false } }
-    LaunchedEffect(speed, curId) { player.setPlaybackSpeed(speed) }
+    LaunchedEffect(speed, curId) { activePlayer.setPlaybackSpeed(speed) }
 
     val saveAnim = remember { Animatable(0f) }
     var saveTick by remember { mutableIntStateOf(0) }
@@ -323,7 +438,6 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .statusBarsPadding()
             .navigationBarsPadding()
             .padding(top = if (barShown) 4.dp else 0.dp, bottom = stageBottomPad)
     ) {
@@ -336,10 +450,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         ) {
             VerticalPager(
                 state = pager,
+                beyondBoundsPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
                 flingBehavior = pagerFling
             ) { page ->
                 val v = videos[page]
+                val slot = slots[page and 1]
+                val isCurrentPage = page == cur
+                val isLivePage = isCurrentPage || (page == cur + 1 && settled == cur) || (page == cur - 1 && settled == page)
+                val showPlayerOnPage = isLivePage && slot.assignedId == v.id
                 val liked = Feed.liked[v.id] == true
                 val saved = Feed.saved[v.id] == true
                 var burst by remember { mutableIntStateOf(0) }
@@ -355,12 +474,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black)
-                        .pointerInput(v.id, hidden) {
+                        .background(Color(0xFF0A0D13))
+                        .pointerInput(v.id, hidden, isCurrentPage) {
                             detectTapGestures(
                                 onTap = {
                                     if (hidden) hidden = false
-                                    else player.playWhenReady = !player.playWhenReady
+                                    else if (isCurrentPage) {
+                                        userPaused = !userPaused
+                                        activeSlot.player.playWhenReady = !userPaused && Feed.activeVideo == null
+                                    }
                                 },
                                 onDoubleTap = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -374,58 +496,50 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             )
                         }
                 ) {
-                    if (page == pager.settledPage && !pager.isScrollInProgress && Feed.activeVideo == null) {
+                    val thumbScale = if (fillZoom) ContentScale.Crop else ContentScale.Fit
+                    if (showPlayerOnPage) {
                         val targetMode = if (fillZoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         AndroidView(
                             factory = { c ->
                                 (LayoutInflater.from(c).inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
                                     useController = false
                                     keepScreenOn = true
+                                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                                     resizeMode = targetMode
-                                    this.player = player
+                                    this.player = slot.player
                                 }
                             },
                             modifier = Modifier.fillMaxSize(),
                             update = { pv ->
-                                if (pv.player !== player) pv.player = player
+                                if (pv.player !== slot.player) pv.player = slot.player
                                 if (pv.resizeMode != targetMode) pv.resizeMode = targetMode
                             },
                             onRelease = { pv ->
                                 pv.player = null
                             }
                         )
-                        if (pager.isScrollInProgress || renderedFor != v.id) {
-                            // Plain black during the swipe transition and until the first frame lands:
-                            // the previous clip's last frame never lingers, no thumbnail, and the spinner
-                            // appears only if the wait exceeds ~450 ms so warm swipes show nothing but video
-                            Box(Modifier.fillMaxSize().background(Color.Black))
-                            if (loadErr && !pager.isScrollInProgress) {
-                                // Load failed (or 8s without a frame): say so and offer a retry instead of a black screen
-                                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("تعذر تشغيل المقطع", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                                    TextButton(onClick = {
-                                        loadErr = false
-                                        retriedFor = null
-                                        renderedFor = null
-                                        isBuffering = true
-                                        player.prepare()
-                                    }) { Text("إعادة المحاولة", color = MaterialTheme.colorScheme.primary) }
-                                }
-                            } else {
-                                var showLoadSpin by remember { mutableStateOf(false) }
-                                LaunchedEffect(Unit) { delay(450); showLoadSpin = true }
-                                if (showLoadSpin) {
-                                    CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.align(Alignment.Center).size(38.dp),
-                                        strokeWidth = 3.dp
-                                    )
-                                }
+                    }
+                    // Single cached thumbnail cover until the genuine first frame of this clip is painted
+                    if (!showPlayerOnPage || slot.renderedId != v.id) {
+                        VideoThumb(v, Modifier.fillMaxSize(), scale = thumbScale, showFallbackIcon = false)
+                    }
+
+                    if (isCurrentPage && Feed.activeVideo == null) {
+                        if (slot.loadErr) {
+                            Box(Modifier.fillMaxSize().background(Color(0x88000000)))
+                            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("تعذر تشغيل المقطع", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = {
+                                    slot.loadErr = false
+                                    slot.retriedId = null
+                                    slot.renderedId = null
+                                    slot.isBuffering = true
+                                    slot.player.prepare()
+                                }) { Text("إعادة المحاولة", color = MaterialTheme.colorScheme.primary) }
                             }
-                        }
-                        if (isBuffering && renderedFor == v.id) {
-                            var showBufSpin by remember { mutableStateOf(false) }
-                            LaunchedEffect(Unit) { delay(300); showBufSpin = true }
+                        } else if ((slot.renderedId != v.id || slot.isBuffering) && !userPaused) {
+                            var showBufSpin by remember(v.id, slot.renderedId != v.id) { mutableStateOf(false) }
+                            LaunchedEffect(v.id, slot.renderedId != v.id) { delay(350); showBufSpin = true }
                             if (showBufSpin) {
                                 CircularProgressIndicator(
                                     color = MaterialTheme.colorScheme.primary,
@@ -433,7 +547,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     strokeWidth = 3.dp
                                 )
                             }
-                        } else if (!isPlaying && !player.playWhenReady) {
+                        } else if (userPaused) {
                             Box(
                                 Modifier
                                     .align(Alignment.Center)
@@ -449,10 +563,10 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                     }
 
                     // Arabic auto-captions from the AI transcript (clips only)
-                    if (page == pager.settledPage && v.captions.isNotEmpty() && renderedFor == v.id) {
+                    if (isCurrentPage && v.captions.isNotEmpty() && slot.renderedId == v.id) {
                         var capPos by remember { mutableLongStateOf(-1L) }
                         LaunchedEffect(curId) {
-                            while (true) { capPos = player.currentPosition; delay(200) }
+                            while (true) { capPos = activeSlot.player.currentPosition; delay(200) }
                         }
                         val cap = v.captions.firstOrNull { capPos >= it.startMs && capPos < it.endMs }
                         if (cap != null) {
@@ -535,7 +649,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     fillZoom = fillZoom,
                                     speed = speed,
                                     muted = muted,
-                                    inStack = true,
+                                    inStack = uiStyle != ClipUiStyle.X_PILL,
+                                    compactChip = uiStyle == ClipUiStyle.X_PILL,
                                     onCycleStyle = {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         cycleStyle()
@@ -544,7 +659,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
                                     onToggleMute = {
                                         muted = !muted
-                                        player.volume = if (muted) 0f else 1f
+                                        activePlayer.volume = if (muted) 0f else 1f
                                         VolumeHud.showMuteState(ctx, muted)
                                     },
                                     onToggleSave = doSave,
@@ -644,8 +759,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                 Column(
                                     Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(end = 10.dp, bottom = if (barShown) 16.dp else 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        .padding(end = 8.dp, bottom = if (barShown) 14.dp else 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Action(
@@ -701,7 +816,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     liked = liked,
                                     saved = saved,
                                     following = following,
-                                    isPlaying = isPlaying && page == pager.settledPage,
+                                    isPlaying = slot.isPlaying && isCurrentPage,
                                     tightBottom = !barShown,
                                     extraAction = settingsInStack,
                                     onLike = doLike,
@@ -715,13 +830,13 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             ClipUiStyle.X_PILL -> {
                                 var posMs by remember { mutableLongStateOf(0L) }
                                 var durMs by remember { mutableLongStateOf(0L) }
-                                LaunchedEffect(curId, page == pager.settledPage) {
-                                    if (page == pager.settledPage) {
+                                LaunchedEffect(curId, isCurrentPage) {
+                                    if (isCurrentPage) {
                                         while (true) {
-                                            val d = player.duration
+                                            val d = activePlayer.duration
                                             if (d > 0) {
                                                 durMs = d
-                                                posMs = player.currentPosition.coerceIn(0L, d)
+                                                posMs = activePlayer.currentPosition.coerceIn(0L, d)
                                             }
                                             delay(250)
                                         }
@@ -732,7 +847,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     liked = liked,
                                     saved = saved,
                                     following = following,
-                                    isPlaying = isPlaying && page == pager.settledPage,
+                                    isPlaying = slot.isPlaying && isCurrentPage,
                                     posMs = posMs,
                                     durMs = durMs,
                                     speed = speed,
@@ -746,12 +861,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     onReport = { reportFor = v },
                                     onFollow = doFollow,
                                     onCreator = { creatorId = v.userId },
-                                    onPlayPause = { player.playWhenReady = !player.playWhenReady },
-                                    onSeek = { target -> player.seekTo(target); posMs = target },
+                                    onPlayPause = {
+                                        userPaused = !userPaused
+                                        activePlayer.playWhenReady = !userPaused && Feed.activeVideo == null
+                                    },
+                                    onSeek = { target -> activePlayer.seekTo(target); posMs = target },
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
                                     onToggleMute = {
                                         muted = !muted
-                                        player.volume = if (muted) 0f else 1f
+                                        activePlayer.volume = if (muted) 0f else 1f
                                         VolumeHud.showMuteState(ctx, muted)
                                     },
                                     onToggleZoom = { fillZoom = !fillZoom }
@@ -761,13 +879,13 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                     }
 
                     // Thin bottom progress line for Classic, Reels, and TikTok styles
-                    if (page == pager.settledPage && uiStyle != ClipUiStyle.X_PILL) {
+                    if (isCurrentPage && uiStyle != ClipUiStyle.X_PILL) {
                         var prog by remember { mutableFloatStateOf(0f) }
                         LaunchedEffect(curId) {
                             while (true) {
                                 delay(250)
-                                val d = player.duration
-                                prog = if (d > 0) (player.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
+                                val d = activePlayer.duration
+                                prog = if (d > 0) (activePlayer.currentPosition.toFloat() / d).coerceIn(0f, 1f) else 0f
                             }
                         }
                         Box(
@@ -891,7 +1009,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
                                     onToggleMute = {
                                         muted = !muted
-                                        player.volume = if (muted) 0f else 1f
+                                        activePlayer.volume = if (muted) 0f else 1f
                                         VolumeHud.showMuteState(ctx, muted)
                                     },
                                     onToggleSave = {
@@ -951,7 +1069,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                         .absolutePadding(right = 12.dp),
                     onToggleMuteClick = {
                         muted = !muted
-                        player.volume = if (muted) 0f else 1f
+                        activePlayer.volume = if (muted) 0f else 1f
                         VolumeHud.showMuteState(ctx, muted)
                     }
                 )
@@ -989,6 +1107,7 @@ private fun ClipSettingsControl(
     speed: Float,
     muted: Boolean,
     inStack: Boolean,
+    compactChip: Boolean = false,
     onCycleStyle: () -> Unit,
     onToggleZoom: () -> Unit,
     onCycleSpeed: () -> Unit,
@@ -998,54 +1117,75 @@ private fun ClipSettingsControl(
     onSuggestions: (() -> Unit)? = null
 ) {
     var menu by remember { mutableStateOf(false) }
+    var speedHoldTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(speedHoldTick, menu) {
+        if (menu && speedHoldTick > 0) {
+            delay(2000)
+            menu = false
+            speedHoldTick = 0
+        }
+    }
     Box {
         if (inStack) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { menu = true }
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { speedHoldTick = 0; menu = true }
+                    .padding(horizontal = 3.dp, vertical = 1.dp)
                     .testTag("clip_settings_button")
             ) {
                 Box(
                     Modifier
-                        .size(42.dp)
+                        .size(35.dp)
                         .clip(CircleShape)
                         .background(Color(0x7A0B0F17))
                         .border(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Tune, "خيارات العرض", tint = Color.White, modifier = Modifier.size(21.dp))
+                    Icon(Icons.Filled.Tune, "خيارات العرض", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.5.dp))
                 Text(
                     "الإعدادات",
                     color = Color.White,
-                    fontSize = 10.5.sp,
+                    fontSize = 9.5.sp,
                     fontFamily = Cairo,
-                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), blurRadius = 6f))
+                    style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), blurRadius = 5f))
                 )
+            }
+        } else if (compactChip) {
+            Box(
+                Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x9E1E242E))
+                    .border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .clickable { speedHoldTick = 0; menu = true }
+                    .padding(horizontal = 9.dp)
+                    .testTag("clip_settings_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Tune, "خيارات العرض", tint = Color.White, modifier = Modifier.size(16.dp))
             }
         } else {
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(Color(0x990D131E))
                     .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), CircleShape)
-                    .clickable { menu = true }
+                    .clickable { speedHoldTick = 0; menu = true }
                     .testTag("clip_settings_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Tune, "خيارات العرض", tint = Color.White, modifier = Modifier.size(21.dp))
+                Icon(Icons.Filled.Tune, "خيارات العرض", tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(
             expanded = menu,
-            onDismissRequest = { menu = false },
+            onDismissRequest = { menu = false; speedHoldTick = 0 },
             modifier = Modifier.background(Color(0xFF151C28))
         ) {
             DropdownMenuItem(
@@ -1094,7 +1234,7 @@ private fun ClipSettingsControl(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 },
-                onClick = { onCycleSpeed(); menu = false }
+                onClick = { onCycleSpeed(); speedHoldTick++ }
             )
             DropdownMenuItem(
                 leadingIcon = {
@@ -1150,34 +1290,34 @@ private fun Action(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable {
-                scope.launch { sc.animateTo(1.32f, tween(110)); sc.animateTo(1f, spring()) }
+                scope.launch { sc.animateTo(1.26f, tween(100)); sc.animateTo(1f, spring()) }
                 onClick()
             }
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .padding(horizontal = 3.dp, vertical = 1.dp)
     ) {
         Box(
             Modifier
-                .size(44.dp)
+                .size(35.dp)
                 .clip(CircleShape)
-                .background(Color(0x99000000))
-                .border(0.85.dp, Color(0x40FFFFFF), CircleShape),
+                .background(Color(0x88000000))
+                .border(0.75.dp, Color(0x38FFFFFF), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(23.dp).scale(sc.value).offset(x = 0.dp, y = 1.25.dp))
-                Icon(icon, label, tint = tint, modifier = Modifier.size(23.dp).scale(sc.value))
+                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(19.dp).scale(sc.value).offset(x = 0.dp, y = 1.dp))
+                Icon(icon, label, tint = tint, modifier = Modifier.size(19.dp).scale(sc.value))
             }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(1.5.dp))
         Text(
             label,
             color = Color.White,
-            fontSize = 11.sp,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
             fontFamily = Cairo,
-            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), blurRadius = 6f))
+            style = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(Color(0xCC000000), blurRadius = 5f))
         )
     }
 }

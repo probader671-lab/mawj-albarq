@@ -60,9 +60,13 @@ fun DarkLock() { DisposableEffect(Unit) { Pal.lock++; onDispose { Pal.lock-- } }
 fun MawjTheme(accent: Accent, content: @Composable () -> Unit) {
     val dark = Pal.isDark
     val view = androidx.compose.ui.platform.LocalView.current
-    SideEffect {
+    LaunchedEffect(view, dark) {
         (view.context as? android.app.Activity)?.window?.let { w ->
-            androidx.core.view.WindowCompat.getInsetsController(w, view).isAppearanceLightStatusBars = !dark
+            androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
+                isAppearanceLightStatusBars = !dark
+                systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+            }
         }
     }
     val scheme = if (!dark) lightColorScheme(

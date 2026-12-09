@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,6 +15,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,10 +26,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
@@ -39,14 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -140,9 +148,52 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
-                .padding(top = 12.dp, bottom = 96.dp),
+                .padding(top = 14.dp, bottom = 96.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Sleek Brand Hero Header
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 430.dp)
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .shadow(10.dp, CircleShape, ambientColor = MaterialTheme.colorScheme.primary, spotColor = MaterialTheme.colorScheme.primary)
+                        .clip(CircleShape)
+                        .background(Color(0xCC111622))
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.75f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.logo_mark),
+                        contentDescription = "موج البرق",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(32.dp).clip(CircleShape)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        "موج البرق",
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = Cairo
+                    )
+                    Text(
+                        "منصة المحتوى الإبداعي والمقاطع القصيرة",
+                        color = Color(0xB3D8DEE9),
+                        fontSize = 11.sp,
+                        fontFamily = Tajawal
+                    )
+                }
+            }
+
             DesignSwitcherBar(
                 active = design,
                 onSelect = { d ->
@@ -150,13 +201,6 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                     form.error = null
                     AuthDesignPrefs.save(ctx, d)
                 }
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                design.title,
-                color = Color(0xCCFFFFFF),
-                fontSize = 12.sp,
-                fontFamily = Cairo
             )
             Spacer(Modifier.height(14.dp))
 
@@ -175,30 +219,39 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                     .fillMaxWidth()
                     .widthIn(max = 430.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0x8810141F))
-                    .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .background(Color(0xB3101520))
+                    .border(0.85.dp, Color(0x2EFFFFFF), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(50))
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable(onClick = onSuggestions)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
-                    Text("الاقتراحات", color = Color.White, fontSize = 12.sp, fontFamily = Cairo)
+                    Spacer(Modifier.width(6.dp))
+                    Text("الاقتراحات", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo)
                 }
+                Box(Modifier.width(1.dp).height(20.dp).background(Color(0x28FFFFFF)))
                 var settings by remember { mutableStateOf(false) }
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).clickable { settings = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { settings = true }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(Icons.Filled.Settings, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Text("الإعدادات", color = Color.White, fontSize = 12.sp, fontFamily = Cairo)
+                    Spacer(Modifier.width(6.dp))
+                    Text("الإعدادات", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo)
                 }
                 if (settings) SettingsSheet(prefs) { settings = false }
             }
@@ -209,15 +262,24 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
 
 @Composable
 private fun DesignSwitcherBar(active: AuthDesign, onSelect: (AuthDesign) -> Unit) {
-    val barBg = if (active == AuthDesign.MATRIX) Color(0xCC001400) else Color(0x22FFFFFF)
-    val barBorder = if (active == AuthDesign.MATRIX) Color(0xFF00FF00) else Color(0x3DFFFFFF)
+    val barBg = if (active == AuthDesign.MATRIX) Color(0xCC001400) else Color(0x99121722)
+    val barBorder = if (active == AuthDesign.MATRIX) Color(0x9900FF00) else Color(0x33FFFFFF)
+    val shortNames = remember {
+        mapOf(
+            AuthDesign.ORBS_FLIP to "المتحرك",
+            AuthDesign.PURPLE_SLIDE to "الأنيق",
+            AuthDesign.MATRIX to "ماتريكس",
+            AuthDesign.RETRO_CYBER to "سايبر"
+        )
+    }
     Row(
         Modifier
+            .widthIn(max = 430.dp)
             .clip(RoundedCornerShape(50))
             .background(barBg)
             .border(1.dp, barBorder, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AuthDesign.entries.forEach { d ->
@@ -229,35 +291,37 @@ private fun DesignSwitcherBar(active: AuthDesign, onSelect: (AuthDesign) -> Unit
                 AuthDesign.RETRO_CYBER -> Color(0xFF00FFFF)
             }
             val activeText = when (active) {
-                AuthDesign.PURPLE_SLIDE -> Color(0xFF573B8A)
+                AuthDesign.PURPLE_SLIDE -> Color(0xFF4C2F80)
                 AuthDesign.MATRIX, AuthDesign.RETRO_CYBER -> Color.Black
                 AuthDesign.ORBS_FLIP -> Color.White
             }
-            val idleBg = if (active == AuthDesign.MATRIX) Color(0x80000000) else Color(0x22FFFFFF)
-            val idleText = if (active == AuthDesign.MATRIX) Color(0xFF00FF00) else Color.White
+            val pillBg by animateColorAsState(
+                targetValue = if (selected) activeBg else Color.Transparent,
+                animationSpec = tween(200),
+                label = "authPillBg_${d.num}"
+            )
+            val txtColor by animateColorAsState(
+                targetValue = if (selected) activeText else if (active == AuthDesign.MATRIX) Color(0xB300FF00) else Color(0xCCFFFFFF),
+                animationSpec = tween(200),
+                label = "authPillTxt_${d.num}"
+            )
 
             Box(
                 Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(36.dp)
-                    .scale(if (selected) 1.1f else 1f)
-                    .clip(CircleShape)
-                    .background(if (selected) activeBg else idleBg)
-                    .border(
-                        width = if (active == AuthDesign.MATRIX || selected) 1.2.dp else 0.75.dp,
-                        color = if (active == AuthDesign.MATRIX) Color(0xFF00FF00) else Color(0x44FFFFFF),
-                        shape = CircleShape
-                    )
+                    .clip(RoundedCornerShape(50))
+                    .background(pillBg)
                     .clickable { onSelect(d) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
                     .testTag("auth_design_${d.num}"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    d.num.toString(),
-                    color = if (selected) activeText else idleText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = Cairo
+                    shortNames[d] ?: d.title,
+                    color = txtColor,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontFamily = Cairo,
+                    maxLines = 1
                 )
             }
         }
@@ -304,9 +368,14 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit) {
                 rotationY = flipDeg
                 cameraDistance = 14f * density
             }
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0x991E1E1E))
-            .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(24.dp))
+            .shadow(18.dp, RoundedCornerShape(26.dp), ambientColor = Color(0x44000000), spotColor = Color(0x554FACFE))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xD4141822))
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(Color(0x66FF6B6B), Color(0x24FFFFFF), Color(0x664FACFE))),
+                RoundedCornerShape(26.dp)
+            )
     ) {
         Box(
             Modifier
@@ -327,24 +396,53 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .graphicsLayer { rotationY = if (showBack) 180f else 0f }
-                .padding(horizontal = 22.dp, vertical = 24.dp),
+                .padding(horizontal = 22.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Segmented quick mode switch pill inside the card
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x55090C12))
+                    .border(0.75.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+                    .padding(4.dp)
+            ) {
+                listOf(false to "تسجيل الدخول", true to "حساب جديد").forEach { (up, lbl) ->
+                    val on = form.isSignup == up
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (on) Brush.horizontalGradient(listOf(Color(0xFFFF6B6B), Color(0xFFEE5A52)))
+                                else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                            )
+                            .clickable { form.isSignup = up; form.error = null }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(lbl, color = if (on) Color.White else Color(0x99FFFFFF), fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
             Text(
-                if (showBack) "إنشاء حساب" else "تسجيل الدخول",
+                if (showBack) "إنشاء حساب جديد" else "مرحباً بعودتك",
                 color = Color.White,
-                fontSize = 25.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = Cairo
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                if (showBack) "انضم إلى موج البرق اليوم" else "مرحباً بك مجدداً في موج البرق",
-                color = Color(0xFFAAAAAA),
-                fontSize = 14.sp,
-                fontFamily = Cairo
+                if (showBack) "أنشئ حسابك وانضم إلى مجتمع موج البرق" else "سجّل الدخول للمتابعة ومشاهدة المقاطع",
+                color = Color(0xB3B4BCCB),
+                fontSize = 12.5.sp,
+                fontFamily = Tajawal,
+                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
 
             ErrorBanner(form.error, bg = Color(0x33FF6B6B), fg = Color(0xFFFF8E8E))
 
@@ -375,7 +473,8 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .shadow(8.dp, RoundedCornerShape(14.dp), ambientColor = Color(0xFFFF6B6B), spotColor = Color(0xFFFF6B6B))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(Brush.horizontalGradient(listOf(Color(0xFFFF6B6B), Color(0xFFEE5A52))))
                     .clickable(enabled = !form.busy, onClick = onSubmit)
                     .testTag("auth_submit_button"),
@@ -388,12 +487,12 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit) {
             OrDivider(Color(0x24FFFFFF), Color(0x99FFFFFF))
             GoogleWhiteButton()
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (showBack) "لديك حساب بالفعل؟" else "ليس لديك حساب؟", color = Color(0x88FFFFFF), fontSize = 13.sp, fontFamily = Cairo)
                 Text(
                     if (showBack) "تسجيل الدخول" else "إنشاء حساب جديد",
-                    color = Color(0xFFEE5A52),
+                    color = Color(0xFFFF7A7A),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = Cairo,
@@ -411,13 +510,14 @@ private fun PurpleSlideCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color.White)
+            .shadow(16.dp, RoundedCornerShape(26.dp), ambientColor = Color(0x55302B63))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xFFFAF8FF))
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(Color(0xFF0F0C29), Color(0xFF302B63), Color(0xFF573B8A))))
+                .background(Brush.linearGradient(listOf(Color(0xFF140F38), Color(0xFF342B6E), Color(0xFF5E3FA3))))
                 .padding(horizontal = 22.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -666,9 +766,10 @@ private fun RetroCyberCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0x1AFFFFFF))
-            .border(1.dp, Color(0x4D00FFFF), RoundedCornerShape(24.dp))
+            .shadow(18.dp, RoundedCornerShape(26.dp), ambientColor = Color(0x6600FFFF), spotColor = Color(0x55FF00FF))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color(0xCC0D102C))
+            .border(1.2.dp, Brush.linearGradient(listOf(cyan.copy(alpha = 0.7f), magenta.copy(alpha = 0.6f))), RoundedCornerShape(26.dp))
             .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -739,16 +840,19 @@ private fun RetroCyberCard(form: AuthFormHolder, onSubmit: () -> Unit) {
         }
 
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(
-            enabled = !form.busy,
-            onClick = onSubmit,
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(2.dp, magenta),
-            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = magenta),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_submit_button")
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .shadow(10.dp, RoundedCornerShape(14.dp), ambientColor = magenta, spotColor = cyan)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Brush.horizontalGradient(listOf(magenta, Color(0xFF7B2FF7), cyan)))
+                .clickable(enabled = !form.busy, onClick = onSubmit)
+                .testTag("auth_submit_button"),
+            contentAlignment = Alignment.Center
         ) {
-            if (form.busy) CircularProgressIndicator(Modifier.size(20.dp), color = magenta, strokeWidth = 2.dp)
-            else Text(if (form.isSignup) "إنشاء الحساب" else "دخول الآن", fontFamily = Cairo, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            if (form.busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text(if (form.isSignup) "إنشاء الحساب" else "دخول الآن", color = Color.White, fontFamily = Cairo, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         }
 
         OrDivider(Color(0x33FFFFFF), Color(0x88FFFFFF))
@@ -911,27 +1015,27 @@ private fun LightFilledInput(
         value = value,
         onValueChange = onChange,
         modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text(hint, color = Color(0xFF777777), fontSize = 13.sp) },
-        leadingIcon = leadingIcon?.let { ic -> { Icon(ic, null, tint = Color(0xFF573B8A), modifier = Modifier.size(18.dp)) } },
+        placeholder = { Text(hint, color = Color(0xFF6B7280), fontSize = 13.sp) },
+        leadingIcon = leadingIcon?.let { ic -> { Icon(ic, null, tint = Color(0xFF5E3FA3), modifier = Modifier.size(18.dp)) } },
         singleLine = true,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(14.dp),
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         trailingIcon = onTogglePass?.let { toggle ->
             {
                 IconButton(onClick = toggle, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(if (password) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "إظهار", tint = Color(0xFF573B8A))
+                    Icon(if (password) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "إظهار", tint = Color(0xFF5E3FA3))
                 }
             }
         },
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = Color(0xFF222222),
-            unfocusedTextColor = Color(0xFF222222),
-            focusedBorderColor = Color(0xFF573B8A),
-            unfocusedBorderColor = Color.Transparent,
-            focusedContainerColor = Color(0xFFEEEEEE),
-            unfocusedContainerColor = Color(0xFFEEEEEE),
-            cursorColor = Color(0xFF573B8A)
+            focusedTextColor = Color(0xFF1F2937),
+            unfocusedTextColor = Color(0xFF1F2937),
+            focusedBorderColor = Color(0xFF5E3FA3),
+            unfocusedBorderColor = Color(0x1F5E3FA3),
+            focusedContainerColor = Color(0xFFF3F0FA),
+            unfocusedContainerColor = Color(0xFFF3F0FA),
+            cursorColor = Color(0xFF5E3FA3)
         )
     )
 }
@@ -1024,15 +1128,15 @@ private fun CyberLabeledField(
 @Composable
 private fun GoogleWhiteButton(border: Color = Color.Transparent) {
     val ctx = LocalContext.current
-    val orange = Color(0xFFFF7A1A)
-    val green = Color(0xFF10B981)
+    val borderCol = if (border != Color.Transparent) border else Color(0xFFE2E8F0)
     Box(
         Modifier
             .fillMaxWidth()
             .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Brush.horizontalGradient(listOf(orange, green)))
-            .border(1.dp, if (border != Color.Transparent) border else Color(0x44FFFFFF), RoundedCornerShape(12.dp))
+            .shadow(4.dp, RoundedCornerShape(14.dp), ambientColor = Color(0x22000000))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFF8FAFC))
+            .border(1.dp, borderCol, RoundedCornerShape(14.dp))
             .clickable {
                 if (GoogleAuth.enabled) GoogleAuth.start?.invoke()
                 else Toast.makeText(ctx, "تسجيل الدخول عبر Google قريباً", Toast.LENGTH_SHORT).show()
@@ -1045,19 +1149,20 @@ private fun GoogleWhiteButton(border: Color = Color.Transparent) {
                 Modifier
                     .size(24.dp)
                     .clip(CircleShape)
-                    .background(Color.White),
+                    .background(Color(0xFFEEF2FF))
+                    .border(1.dp, Color(0xFFDbeafe), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     "G",
-                    color = orange,
+                    color = Color(0xFFEA4335),
                     fontWeight = FontWeight.Black,
-                    fontSize = 15.sp
+                    fontSize = 14.sp
                 )
             }
             Text(
-                "تسجيل الدخول عبر Google",
-                color = Color.White,
+                "المتابعة عبر Google",
+                color = Color(0xFF0F172A),
                 fontFamily = Cairo,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
@@ -1065,14 +1170,13 @@ private fun GoogleWhiteButton(border: Color = Color.Transparent) {
             if (!GoogleAuth.enabled) {
                 Text(
                     "قريباً",
-                    color = Color.White,
+                    color = Color(0xFF475569),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = Cairo,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0x3D000000))
-                        .border(0.75.dp, Color(0x55FFFFFF), RoundedCornerShape(50))
+                        .background(Color(0xFFE2E8F0))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
@@ -1088,20 +1192,42 @@ private fun AvatarPickerField(form: AuthFormHolder) {
     }
     val pic = form.avatarUri
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(84.dp).clip(CircleShape)
-                .background(Color(0x33FFFFFF))
-                .border(2.dp, if (pic == null) MaterialTheme.colorScheme.primary else Color.White, CircleShape)
-                .clickable { launcher.launch("image/*") },
-            contentAlignment = Alignment.Center
-        ) {
-            if (pic != null) coil.compose.AsyncImage(pic, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
-            else Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(38.dp))
+        Box(Modifier.size(86.dp).clickable { launcher.launch("image/*") }) {
+            Box(
+                Modifier
+                    .size(82.dp)
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color(0x28FFFFFF))
+                    .border(
+                        width = 2.dp,
+                        brush = Brush.linearGradient(
+                            if (pic == null) listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                            else listOf(Color.White, MaterialTheme.colorScheme.primary)
+                        ),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (pic != null) coil.compose.AsyncImage(pic, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else Icon(Icons.Filled.Person, null, tint = Color.White, modifier = Modifier.size(36.dp))
+            }
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .border(1.5.dp, Color(0xFF141822), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.CameraAlt, "اختيار صورة", tint = Color.Black, modifier = Modifier.size(14.dp))
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(
             if (pic == null) "صورة الحساب (إجبارية) - اضغط للاختيار" else "اضغط لتغيير الصورة",
-            color = if (pic == null) MaterialTheme.colorScheme.primary else Color(0xCCFFFFFF), fontSize = 12.sp, fontFamily = Cairo
+            color = if (pic == null) MaterialTheme.colorScheme.primary else Color(0xCCFFFFFF), fontSize = 11.5.sp, fontFamily = Cairo
         )
     }
 }

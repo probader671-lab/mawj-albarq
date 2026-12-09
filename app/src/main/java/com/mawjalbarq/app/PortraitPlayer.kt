@@ -116,6 +116,7 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
             factory = { c ->
                 (LayoutInflater.from(c).inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
                     useController = false; keepScreenOn = true
+                    setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                     this.player = player
                 }
@@ -123,7 +124,14 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.player = null }
         )
-        if (!firstFrame) Box(Modifier.fillMaxSize().background(Color.Black))
+        if (!firstFrame) {
+            VideoThumb(
+                v = v,
+                modifier = Modifier.fillMaxSize(),
+                scale = androidx.compose.ui.layout.ContentScale.Fit,
+                showFallbackIcon = false
+            )
+        }
         if (buffering && !failed) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
         if (failed) {
             Box(Modifier.fillMaxSize().background(Color.Black)) {

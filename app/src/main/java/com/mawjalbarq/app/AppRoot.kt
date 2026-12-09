@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private data class Tab(val label: String, val activeIcon: ImageVector, val idleIcon: ImageVector)
 private val tabs = listOf(
@@ -56,6 +57,20 @@ fun AppRoot(prefs: ThemePrefs) {
         val appCtx = androidx.compose.ui.platform.LocalContext.current
         LaunchedEffect(App.userId) { Notifs.checkAdmin() }
         LaunchedEffect(Unit) { if (App.loggedIn && registerDevice()) { BanInfo.msg = banMessage(); App.logout() }; Feed.init(appCtx); if (App.loggedIn) syncProfile(); if (Feed.videos.isEmpty() && !Feed.loading) Feed.load() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(900)
+            PermissionHub.requestNotifications(appCtx)
+        }
+        val rootScope = rememberCoroutineScope()
+        LaunchedEffect(PendingNotifNav.videoId, Feed.videos.size) {
+            val vid = PendingNotifNav.videoId ?: return@LaunchedEffect
+            val v = Feed.fetchVideoById(vid)
+            if (v != null) {
+                PendingNotifNav.videoId = null
+                notifs = false; suggestions = false; games = false
+                Feed.open(v) { sel = 1 }
+            }
+        }
         UpdatePrompt()
         BanInfo.msg?.let { m -> AlertDialog(onDismissRequest = { BanInfo.msg = null }, confirmButton = { TextButton(onClick = { BanInfo.msg = null }) { Text("حسناً", fontFamily = Cairo) } }, title = { Text("حسابك محظور", fontFamily = Cairo) }, text = { Text(m, fontFamily = Cairo) }) }
         ShareProgressHost()
@@ -87,7 +102,7 @@ fun AppRoot(prefs: ThemePrefs) {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .graphicsLayer { this.alpha = alpha }
+                            .let { m -> if (alpha < 0.999f) m.graphicsLayer { this.alpha = alpha } else m }
                             .layout { m, c ->
                                 val p = m.measure(c)
                                 if (sel == i) layout(p.width, p.height) { p.place(0, 0) } else layout(0, 0) {}
@@ -137,6 +152,66 @@ fun AppRoot(prefs: ThemePrefs) {
                         }
                     }
 
+                    // Floating compact background upload progress pill when browsing other tabs
+                    val showUploadBanner = UploadJobs.pending > 0 && sel != 2 && Feed.activeVideo == null && !suggestions && !notifs && !games
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        OverlayAnimatedVisibility(
+                            visible = showUploadBanner,
+                            enter = slideInVertically(tween(180)) { -it } + fadeIn(tween(150)),
+                            exit = slideOutVertically(tween(120)) { -it } + fadeOut(tween(100))
+                        ) {
+                            Surface(
+                                onClick = { sel = 2 },
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (Pal.isDark) Color(0xEB131924) else Color(0xF5FFFFFF),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp).testTag("floating_upload_banner")
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.CloudUpload, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = UploadJobs.status.ifBlank { UploadJobs.stage.label },
+                                            color = Ink,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = Cairo,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (UploadJobs.stage == UploadStage.UPLOADING && UploadJobs.pct in 0..100) {
+                                            Text(
+                                                "${UploadJobs.pct}%",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = Cairo
+                                            )
+                                        }
+                                    }
+                                    if (UploadJobs.stage == UploadStage.UPLOADING && UploadJobs.pct in 0..100) {
+                                        LinearProgressIndicator(
+                                            progress = { (UploadJobs.pct / 100f).coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (!isWide) {
                         Box(Modifier.align(Alignment.BottomCenter)) {
                             OverlayAnimatedVisibility(
@@ -148,10 +223,18 @@ fun AppRoot(prefs: ThemePrefs) {
                     }
                 }
             }
-            if (notifs) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { NotificationsScreen({ notifs = false }) { vid -> notifs = false; Feed.videos.firstOrNull { it.id == vid }?.let { Feed.open(it) { sel = 1 } } } }
+            if (notifs) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                NotificationsScreen({ notifs = false }) { vid ->
+                    notifs = false
+                    rootScope.launch {
+                        Feed.fetchVideoById(vid)?.let { Feed.open(it) { sel = 1 } }
+                    }
+                }
+            }
             if (games) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { GamesScreen { games = false } }
             if (suggestions) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { SuggestionsScreen { suggestions = false } }
             Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
+            PermissionPromptHost()
         }
     }
 }

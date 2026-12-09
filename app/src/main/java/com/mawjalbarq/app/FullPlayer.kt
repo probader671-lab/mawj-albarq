@@ -371,14 +371,19 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                 val ctrl = WindowCompat.getInsetsController(targetWin, view)
                 ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (fs) ctrl.hide(WindowInsetsCompat.Type.systemBars())
-                else ctrl.show(WindowInsetsCompat.Type.systemBars())
+                else {
+                    ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    ctrl.show(WindowInsetsCompat.Type.navigationBars())
+                }
             }
         }
         DisposableEffect(Unit) {
             onDispose {
                 (ctx as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 if (targetWin != null) {
-                    WindowCompat.getInsetsController(targetWin, view).show(WindowInsetsCompat.Type.systemBars())
+                    val ctrl = WindowCompat.getInsetsController(targetWin, view)
+                    ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    ctrl.show(WindowInsetsCompat.Type.navigationBars())
                 }
             }
         }

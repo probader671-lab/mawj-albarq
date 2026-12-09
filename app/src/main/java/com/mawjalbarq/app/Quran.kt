@@ -1,12 +1,10 @@
 package com.mawjalbarq.app
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -38,9 +36,9 @@ object QuranBg {
             session?.release()
             session = MediaSession.Builder(app, player).setId("quran_bg").build()
         }
-        if (Build.VERSION.SDK_INT >= 33 && ctx is Activity &&
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(ctx, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 77)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            PermissionHub.requestNotifications(ctx, forcePrompt = true)
         }
         app.startService(Intent(app, QuranPlaybackService::class.java))
     }

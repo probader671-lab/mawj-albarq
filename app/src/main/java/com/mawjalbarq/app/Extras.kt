@@ -242,7 +242,7 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) img = it }
         Column(Modifier.fillMaxWidth().padding(20.dp).navigationBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("إضافة قصة", color = Color.White, fontSize = 18.sp, fontFamily = Cairo)
-            OutlinedButton(onClick = { pick.launch("image/*") }) { Text(if (img == null) "اختر صورة" else "تم اختيار الصورة ✓") }
+            OutlinedButton(onClick = { PermissionHub.requestMediaLibrary(ctx) { pick.launch("image/*") } }) { Text(if (img == null) "اختر صورة" else "تم اختيار الصورة ✓") }
             OutlinedTextField(cap, { cap = it }, Modifier.fillMaxWidth(), label = { Text("تعليق (اختياري)") })
             Button(enabled = img != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true

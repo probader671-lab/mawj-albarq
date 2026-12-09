@@ -1,19 +1,24 @@
 package com.mawjalbarq.app
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hidePhoneStatusBar()
         App.init(applicationContext); Media.init(applicationContext); ProfileCache.init(applicationContext); HomePrefs.init(applicationContext)
         Feed.init(applicationContext)
         PushWorker.ensureChannel(applicationContext); PushWorker.schedule(applicationContext)
-        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        handleNotifIntent(intent)
         val prefs = ThemePrefs(applicationContext)
         Theme.prefs = prefs
         setContent {
@@ -22,6 +27,30 @@ class MainActivity : ComponentActivity() {
                 AppRoot(prefs)
             }
         }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotifIntent(intent)
+    }
+    private fun handleNotifIntent(i: Intent?) {
+        val vid = i?.getStringExtra("open_video_id")?.takeIf { it.isNotBlank() } ?: return
+        PendingNotifNav.videoId = vid
+        i.removeExtra("open_video_id")
+    }
+    private fun hidePhoneStatusBar() {
+        val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+        ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctrl.hide(WindowInsetsCompat.Type.statusBars())
+    }
+    override fun onResume() {
+        super.onResume()
+        hidePhoneStatusBar()
+        PermissionHub.notifyPermissionUpdated()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hidePhoneStatusBar()
     }
     override fun onStart() { super.onStart(); Fg.on = true }
     override fun onStop() { Fg.on = false; super.onStop() }

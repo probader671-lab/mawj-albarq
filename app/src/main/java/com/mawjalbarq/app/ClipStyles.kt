@@ -89,19 +89,19 @@ fun BoxScope.ReelsClipOverlay(
     var descOpen by remember(v.id) { mutableStateOf(false) }
     val bPad = if (tightBottom) 8.dp else 16.dp
 
-    // Left (End in RTL) vertical column with crisp outline icons & counts
+    // Left (End in RTL) compact vertical column preserving all actions with minimal footprint
     Column(
         Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 10.dp, bottom = bPad),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+            .padding(end = 8.dp, bottom = bPad),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         CleanStackIcon(
             icon = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             label = formatCount(v.likes.toLong()),
             tint = if (liked) Color(0xFFFF2D55) else Color.White,
-            iconSize = 29,
+            iconSize = 24,
             modifier = Modifier.testTag("clip_like_button"),
             onClick = onLike
         )
@@ -109,7 +109,7 @@ fun BoxScope.ReelsClipOverlay(
             icon = Icons.Outlined.ChatBubbleOutline,
             label = formatCount(v.comments.toLong()),
             tint = Color.White,
-            iconSize = 27,
+            iconSize = 23,
             modifier = Modifier.testTag("clip_comment_button"),
             onClick = onComment
         )
@@ -117,7 +117,7 @@ fun BoxScope.ReelsClipOverlay(
             icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
             label = "حفظ",
             tint = if (saved) Color(0xFFFFD21F) else Color.White,
-            iconSize = 28,
+            iconSize = 23,
             modifier = Modifier.testTag("clip_save_button"),
             onClick = onSave
         )
@@ -125,21 +125,21 @@ fun BoxScope.ReelsClipOverlay(
             icon = Icons.AutoMirrored.Outlined.Send,
             label = "مشاركة",
             tint = Color.White,
-            iconSize = 26,
+            iconSize = 22,
             modifier = Modifier.testTag("clip_share_button"),
             onClick = onShare
         )
-        IconButton(
-            onClick = onReport,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .size(42.dp)
+        Box(
+            Modifier
+                .size(35.dp)
                 .clip(CircleShape)
                 .background(Color(0x660B0F17))
                 .border(0.75.dp, Color(0x28FFFFFF), CircleShape)
-                .testTag("clip_reels_more_button")
+                .clickable(onClick = onReport)
+                .testTag("clip_reels_more_button"),
+            contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Filled.MoreHoriz, "المزيد", tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(Icons.Filled.MoreHoriz, "المزيد", tint = Color.White, modifier = Modifier.size(19.dp))
         }
         extraAction?.invoke()
     }
@@ -217,39 +217,39 @@ fun BoxScope.TikTokClipOverlay(
         label = "discAngle"
     )
 
-    // Left (End in RTL) stack: Avatar + '+' badge, filled white icons, spinning vinyl disc, optional settings at end
+    // Left (End in RTL) compact stack: Avatar + '+' badge, filled white icons, spinning vinyl disc, optional settings at end
     Column(
         Modifier
             .align(Alignment.BottomEnd)
-            .padding(end = 10.dp, bottom = bPad),
-        verticalArrangement = Arrangement.spacedBy(11.dp),
+            .padding(end = 8.dp, bottom = bPad),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            Modifier.size(48.dp, 54.dp),
+            Modifier.size(40.dp, 45.dp),
             contentAlignment = Alignment.TopCenter
         ) {
             Box(
                 Modifier
-                    .size(44.dp)
+                    .size(37.dp)
                     .clip(CircleShape)
                     .border(1.5.dp, Color.White, CircleShape)
                     .clickable(onClick = onCreator)
             ) {
-                Avatar(v.avatar, v.author, 44)
+                Avatar(v.avatar, v.author, 37)
             }
             if (v.userId.isNotBlank() && v.userId != App.userId && !following) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
-                        .size(20.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFFE2C55))
                         .border(1.dp, Color.White, CircleShape)
                         .clickable(onClick = onFollow),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Add, "متابعة", tint = Color.White, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Filled.Add, "متابعة", tint = Color.White, modifier = Modifier.size(12.dp))
                 }
             }
         }
@@ -258,7 +258,7 @@ fun BoxScope.TikTokClipOverlay(
             icon = Icons.Filled.Favorite,
             label = formatCount(v.likes.toLong()),
             tint = if (liked) Color(0xFFFE2C55) else Color.White,
-            iconSize = 31,
+            iconSize = 25,
             modifier = Modifier.testTag("clip_like_button"),
             onClick = onLike
         )
@@ -266,7 +266,7 @@ fun BoxScope.TikTokClipOverlay(
             icon = Icons.Filled.ChatBubble,
             label = formatCount(v.comments.toLong()),
             tint = Color.White,
-            iconSize = 28,
+            iconSize = 23,
             modifier = Modifier.testTag("clip_comment_button"),
             onClick = onComment
         )
@@ -274,7 +274,7 @@ fun BoxScope.TikTokClipOverlay(
             icon = Icons.Filled.Bookmark,
             label = "حفظ",
             tint = if (saved) Color(0xFFFFD21F) else Color.White,
-            iconSize = 29,
+            iconSize = 24,
             modifier = Modifier.testTag("clip_save_button"),
             onClick = onSave
         )
@@ -282,7 +282,7 @@ fun BoxScope.TikTokClipOverlay(
             icon = Icons.AutoMirrored.Filled.Reply,
             label = "مشاركة",
             tint = Color.White,
-            iconSize = 30,
+            iconSize = 24,
             modifier = Modifier.testTag("clip_share_button"),
             onClick = onShare
         )
@@ -290,15 +290,15 @@ fun BoxScope.TikTokClipOverlay(
         // Spinning disc
         Box(
             Modifier
-                .size(40.dp)
+                .size(34.dp)
                 .rotate(if (isPlaying) discAngle else 0f)
                 .clip(CircleShape)
                 .background(Color(0xFF1A1F29))
-                .border(5.dp, Color(0xFF2B3240), CircleShape)
+                .border(4.dp, Color(0xFF2B3240), CircleShape)
                 .clickable(onClick = onCreator),
             contentAlignment = Alignment.Center
         ) {
-            Avatar(v.avatar, v.author, 20)
+            Avatar(v.avatar, v.author, 17)
         }
         extraAction?.invoke()
     }
@@ -425,30 +425,34 @@ fun BoxScope.XPillClipOverlay(
             ExpandableClipTitle(v.title, v.desc, descOpen) { descOpen = !descOpen }
             Spacer(Modifier.height(10.dp))
 
-            // Horizontal row of translucent pill chips (like Image 3)
+            // Compact horizontal row (RTL): Heart first on the right (compact), then Comment, then remaining icon chips
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                XPillActionChip(
-                    icon = Icons.Outlined.ChatBubbleOutline,
-                    label = formatCount(v.comments.toLong()),
-                    tint = Color.White,
-                    modifier = Modifier.weight(1f).testTag("clip_comment_button"),
-                    onClick = onComment
-                )
                 XPillActionChip(
                     icon = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     label = formatCount(v.likes.toLong()),
                     tint = if (liked) Color(0xFFFF2D55) else Color.White,
-                    modifier = Modifier.weight(1f).testTag("clip_like_button"),
+                    activeBg = if (liked) Color(0x33FF2D55) else null,
+                    activeBorder = if (liked) Color(0x88FF2D55) else null,
+                    modifier = Modifier.testTag("clip_like_button"),
                     onClick = onLike
                 )
+                XPillActionChip(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    label = formatCount(v.comments.toLong()),
+                    tint = Color.White,
+                    modifier = Modifier.testTag("clip_comment_button"),
+                    onClick = onComment
+                )
+                Spacer(Modifier.weight(1f))
                 XPillActionChip(
                     icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     label = "",
                     tint = if (saved) Color(0xFFFFD21F) else Color.White,
+                    activeBg = if (saved) Color(0x28FFD21F) else null,
                     modifier = Modifier.testTag("clip_save_button"),
                     onClick = onSave
                 )
@@ -598,37 +602,36 @@ private fun CleanStackIcon(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable {
-                scope.launch { sc.animateTo(1.28f, tween(105)); sc.animateTo(1f, spring()) }
+                scope.launch { sc.animateTo(1.24f, tween(100)); sc.animateTo(1f, spring()) }
                 onClick()
             }
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 3.dp, vertical = 1.dp)
     ) {
         Box(
             Modifier
-                .size(42.dp)
+                .size(35.dp)
                 .clip(CircleShape)
-                .background(Color(0x99000000))
-                .border(0.75.dp, Color(0x40FFFFFF), CircleShape),
+                .background(Color(0x88000000))
+                .border(0.75.dp, Color(0x38FFFFFF), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            val sz = (iconSize - 6).coerceAtLeast(21).dp
+            val sz = (iconSize - 5).coerceAtLeast(18).dp
             Box(contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(sz).scale(sc.value).offset(x = 0.dp, y = 1.25.dp))
+                Icon(icon, null, tint = Color(0xB3000000), modifier = Modifier.size(sz).scale(sc.value).offset(x = 0.dp, y = 1.dp))
                 Icon(icon, label, tint = tint, modifier = Modifier.size(sz).scale(sc.value))
             }
         }
         if (label.isNotEmpty()) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(1.5.dp))
             Text(
                 label,
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 fontFamily = Cairo,
-                style = TextStyle(shadow = Shadow(Color(0xCC000000), blurRadius = 6f))
+                style = TextStyle(shadow = Shadow(Color(0xCC000000), blurRadius = 5f))
             )
         }
     }
@@ -639,6 +642,8 @@ private fun XPillActionChip(
     icon: ImageVector,
     label: String,
     tint: Color,
+    activeBg: Color? = null,
+    activeBorder: Color? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -646,22 +651,22 @@ private fun XPillActionChip(
     val scope = rememberCoroutineScope()
     Row(
         modifier
-            .height(38.dp)
+            .height(34.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color(0x9E1E242E))
-            .border(0.75.dp, Color(0x2EFFFFFF), RoundedCornerShape(50))
+            .background(activeBg ?: Color(0x9E1E242E))
+            .border(0.75.dp, activeBorder ?: Color(0x2EFFFFFF), RoundedCornerShape(50))
             .clickable {
                 scope.launch { sc.animateTo(1.22f, tween(100)); sc.animateTo(1f, spring()) }
                 onClick()
             }
-            .padding(horizontal = if (label.isEmpty()) 11.dp else 10.dp),
+            .padding(horizontal = if (label.isEmpty()) 9.dp else 11.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, label.ifEmpty { null }, tint = tint, modifier = Modifier.size(18.dp).scale(sc.value))
+        Icon(icon, label.ifEmpty { null }, tint = tint, modifier = Modifier.size(16.dp).scale(sc.value))
         if (label.isNotEmpty()) {
-            Spacer(Modifier.width(5.dp))
-            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }

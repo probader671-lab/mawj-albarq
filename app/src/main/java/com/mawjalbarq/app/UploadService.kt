@@ -25,9 +25,17 @@ class UploadService : Service() {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, "رفع الفيديو", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_upload).setContentTitle("موج البرق")
-            .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
-            .setProgress(100, pct, pct < 0).build()
+        return NotificationCompat.Builder(this, CH)
+            .setSmallIcon(R.drawable.ic_notif_mawj)
+            .setColor(0xFFFF7A1A.toInt())
+            .setSubText("موج البرق • الرفع")
+            .setContentTitle("جارٍ رفع المقطع")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .setProgress(100, pct, pct < 0)
+            .build()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
