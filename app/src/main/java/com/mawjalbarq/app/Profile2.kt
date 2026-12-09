@@ -74,7 +74,7 @@ object ProfileCache {
 suspend fun loadProfile(id: String): ProfileData? {
     val (c, t) = api("GET", "/rest/v1/profiles?id=eq.$id&select=id,full_name,bio,avatar_url,banner_url,verified,followers_count,following_count,public_id")
     if (c != 200) return null
-    val (c2, t2) = api("GET", "/rest/v1/videos?user_id=eq.$id&status=eq.ready&deleted=eq.false&select=id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count&order=created_at.desc,id.desc&limit=60")
+    val (c2, t2) = api("GET", "/rest/v1/videos?user_id=eq.$id&status=eq.ready&deleted=eq.false${VcdnMode.filter()}&select=id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count&order=created_at.desc,id.desc&limit=60")
     val r = parseProfile(id, t, if (c2 == 200) t2 else "") ?: return null
     if (c2 == 200) ProfileCache.save(id, t, t2)
     return r
