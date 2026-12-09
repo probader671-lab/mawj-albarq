@@ -48,7 +48,7 @@ object App {
         email = sp.getString("e", "") ?: ""; name = sp.getString("n", "") ?: ""; avatar = sp.getString("av", null); publicId = sp.getString("pid", "") ?: ""
     }
     fun save() { sp.edit().putString("t", token).putString("r", refresh).putString("u", userId).putString("e", email).putString("n", name).putString("av", avatar).putString("pid", publicId).apply() }
-    fun logout() { token = null; refresh = null; userId = null; email = ""; name = ""; avatar = null; publicId = ""; save(); Feed.liked.clear(); Feed.saved.clear(); ProfileCache.clear() }
+    fun logout() { token = null; refresh = null; userId = null; email = ""; name = ""; avatar = null; publicId = ""; save(); Feed.liked.clear(); Feed.saved.clear(); Feed.following.clear(); Notifs.unread = 0; Notifs.isAdmin = false; ProfileCache.clear() }
     fun fromAuth(j: JSONObject) {
         token = j.optString("access_token"); refresh = j.optString("refresh_token")
         val u = j.optJSONObject("user")
@@ -166,6 +166,8 @@ suspend fun signUp(ctx: Context, name: String, email: String, pass: String, pic:
 suspend fun afterLogin() {
     Feed.loadUserState()
     syncProfile()
+    // a fresh login must not keep the previous account's follows, unread count or admin flag
+    Feed.loadFollows(); Notifs.refreshCount(); Notifs.checkAdmin()
 }
 
 /** Reads the signed-in user's own name, photo and public id from the profile row (also on every app start). */
