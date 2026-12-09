@@ -265,15 +265,9 @@ fun AccountBannerView(
                 ) {
                     Icon(
                         Icons.Filled.ZoomOutMap,
-                        contentDescription = null,
+                        contentDescription = "اضغط مطولاً للتكبير",
                         tint = Color.White,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        "اضغط مطولاً للتكبير",
-                        color = Color.White,
-                        fontFamily = Tajawal,
-                        fontSize = 10.sp
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }
