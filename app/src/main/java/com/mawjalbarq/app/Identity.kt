@@ -51,6 +51,7 @@ fun AccentPicker(prefs: ThemePrefs, compact: Boolean, modifier: Modifier = Modif
     @Composable fun Swatch(i: Int, a: Accent, size: Int) {
         val on = i == prefs.index
         val sc by animateFloatAsState(if (on) 1.12f else 1f, label = "sw")
+        Box(Modifier.size((size + 8).dp).border(if (on) 2.dp else 0.dp, a.main, CircleShape), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(size.dp).scale(sc).clip(CircleShape)
                 .background(Brush.linearGradient(listOf(a.main, a.second)))
@@ -58,6 +59,7 @@ fun AccentPicker(prefs: ThemePrefs, compact: Boolean, modifier: Modifier = Modif
                 .clickable { prefs.set(i) },
             contentAlignment = Alignment.Center
         ) { if (on) Icon(Icons.Filled.Check, a.name, tint = Color.Black, modifier = Modifier.size((size / 2).dp)) }
+        }
     }
     if (compact) {
         LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
