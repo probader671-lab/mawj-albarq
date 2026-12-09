@@ -57,7 +57,7 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     val player = remember {
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx))).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true; Media.withMp4Fallback(this)
-            setMediaItem(MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).build()); prepare()
+            setMediaItem(MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).setMimeType(Media.mime(v.url)).build()); prepare()
         }
     }
     // Leaving the app pauses the video so it does not keep playing in the background; coming back resumes it
