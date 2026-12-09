@@ -519,9 +519,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             }
                         )
                     }
-                    // Single cached thumbnail cover until the genuine first frame of this clip is painted
+                    // Plain black cover (no thumbnail in Clips) until the genuine first frame of this clip is painted
                     if (!showPlayerOnPage || slot.renderedId != v.id) {
-                        VideoThumb(v, Modifier.fillMaxSize(), scale = thumbScale, showFallbackIcon = false)
+                        Box(Modifier.fillMaxSize().background(Color.Black))
                     }
 
                     if (isCurrentPage && Feed.activeVideo == null) {
