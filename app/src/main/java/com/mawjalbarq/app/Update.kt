@@ -43,6 +43,8 @@ private suspend fun download(ctx: android.content.Context, url: String, onProgre
                 while (true) { val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n
                     if (total > 0) onProgress(done / total) }
             } }
+            // integrity: a cut-off download must never reach the installer (Android also checks the signing key on install)
+            if (total > 0 && f.length() != total.toLong()) { f.delete(); return@use null }
             f
         }
     } catch (e: Exception) { null }
