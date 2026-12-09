@@ -102,7 +102,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (Feed.error) "تعذر تحميل المقاطع" else "لا توجد مقاطع بعد", color = Color.White, fontSize = 16.sp, fontFamily = Cairo)
+                    Text(if (Feed.error) "تعذر تحميل المقاطع" else "لا توجد فيديوهات بعد، كن أول من يصنع فيديو", color = Color.White, fontSize = 16.sp, fontFamily = Cairo)
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { scope.launch { Feed.load() } }, shape = RoundedCornerShape(50)) { Text("إعادة المحاولة", fontFamily = Cairo) }
                 }
