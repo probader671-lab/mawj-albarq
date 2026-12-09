@@ -70,6 +70,8 @@ private fun isDebugSigned(ctx: android.content.Context): Boolean = try {
 object UpdateState {
     val infoState = mutableStateOf<Pair<Int, String>?>(null)
     val latestState = mutableIntStateOf(0)
+    var skipped by mutableStateOf(false)
+    var fails by mutableIntStateOf(0)
 }
 
 /** Small line for the profile page: current version, and an update button when a newer one is published. */
@@ -104,30 +106,55 @@ fun UpdatePrompt() {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    info?.let { (newCode, url) ->
-        AlertDialog(onDismissRequest = { if (!busy) info = null },
-            title = { Text("تحديث جديد: v$newCode") },
-            text = { Column {
-                Text(if (err) "تعذر التنزيل، حاول مرة أخرى." else "نسختك الحالية v${BuildConfig.VERSION_CODE} وتوجد نسخة أحدث v$newCode. اضغط تحديث وسيتم التنزيل والتثبيت مباشرة.\nالنسخة الحالية: ${BuildConfig.VERSION_CODE} · النسخة الجديدة: $newCode")
-                if (busy) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
-            } },
-            confirmButton = { TextButton(enabled = !busy, onClick = {
-                if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
-                    return@TextButton
+    // Forced update page: shown only when the live check succeeded and a newer build exists.
+    // If the check fails or the network is down, nothing is shown and the app opens normally.
+    // After two failed downloads the user gets a way in, so a full phone or a bad link never locks anyone out.
+    val newCode = UpdateState.latestState.intValue
+    if (newCode > BuildConfig.VERSION_CODE && !UpdateState.skipped) {
+        val url = info?.second ?: APK
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false)
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(
+                    Modifier.fillMaxSize().padding(28.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text("يتوفر تحديث جديد", fontFamily = Cairo, fontSize = 24.sp, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(10.dp))
+                    Text("نسختك الحالية v${BuildConfig.VERSION_CODE} والنسخة الجديدة v$newCode", fontFamily = Cairo, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (err) "تعذر التنزيل، حاول مرة أخرى." else "يجب التحديث لمتابعة استخدام التطبيق. اضغط تحديث وسيبدأ التنزيل ثم التثبيت.",
+                        fontFamily = Cairo, fontSize = 14.sp, color = if (err) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                    )
+                    if (busy) { Spacer(Modifier.height(16.dp)); LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth()) }
+                    Spacer(Modifier.height(22.dp))
+                    Button(enabled = !busy, onClick = {
+                        if (Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+                            ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName)))
+                            return@Button
+                        }
+                        busy = true; err = false
+                        scope.launch {
+                            val fresh = latest()
+                            val f = download(ctx, fresh?.second ?: url) { progress = it }
+                            busy = false
+                            if (f == null) { err = true; UpdateState.fails++; return@launch }
+                            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+                            UpdateState.fails++
+                        }
+                    }) { Text("تحديث", fontFamily = Cairo) }
+                    if (UpdateState.fails >= 2 && !busy) {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { UpdateState.skipped = true }) { Text("المتابعة بدون تحديث الآن", fontFamily = Cairo) }
+                    }
                 }
-                busy = true; err = false
-                scope.launch {
-                    val fresh = latest()
-                    val f = download(ctx, fresh?.second ?: url) { progress = it }
-                    busy = false
-                    if (f == null) { err = true; return@launch }
-                    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-                    info = null
-                }
-            }) { Text("تحديث") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { info = null }) { Text("لاحقاً") } })
+            }
+        }
     }
 }
