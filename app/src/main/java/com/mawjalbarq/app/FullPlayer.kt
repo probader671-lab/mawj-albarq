@@ -1079,7 +1079,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                                             .testTag("player_comment_send")
                                     ) {
                                         if (sending) Text("...", color = Color.White, fontSize = 13.sp, fontFamily = Cairo)
-                                        else Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.Send, "إرسال", tint = if (canSend) Color.White else grey, modifier = Modifier.size(18.dp))
+                                        else Icon(Icons.Filled.Send, "إرسال", tint = if (canSend) Color.White else grey, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
