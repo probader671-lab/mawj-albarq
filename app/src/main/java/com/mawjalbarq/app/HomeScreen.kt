@@ -363,7 +363,6 @@ fun HomeScreen(
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             HomePrefs.toggle()
-                            android.widget.Toast.makeText(tctx, HomePrefs.modeLabel(), android.widget.Toast.LENGTH_SHORT).show()
                         }
                         .padding(horizontal = 4.dp)
                         .testTag("home_mode_toggle"),
