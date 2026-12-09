@@ -55,7 +55,8 @@ object App {
         if (u != null) {
             userId = u.optString("id"); email = u.optString("email")
             val md = u.optJSONObject("user_metadata")
-            name = md?.optString("full_name").orEmpty().ifBlank { "مستخدم" }
+            // keep the name already known from the profile when the login metadata has none (token refresh must not reset it)
+            name = md?.optString("full_name").orEmpty().ifBlank { name.ifBlank { "مستخدم" } }
         }
         save()
     }
@@ -164,6 +165,12 @@ suspend fun signUp(ctx: Context, name: String, email: String, pass: String, pic:
 
 suspend fun afterLogin() {
     Feed.loadUserState()
+    syncProfile()
+}
+
+/** Reads the signed-in user's own name, photo and public id from the profile row (also on every app start). */
+suspend fun syncProfile() {
+    if (App.userId == null) return
     val (c, t) = api("GET", "/rest/v1/profiles?id=eq.${App.userId}&select=full_name,avatar_url,public_id")
     if (c == 200) try {
         val o = JSONArray(t).optJSONObject(0) ?: return
