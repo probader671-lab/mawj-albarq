@@ -55,7 +55,7 @@ fun AppRoot(prefs: ThemePrefs) {
         var notifs by remember { mutableStateOf(false) }
         val appCtx = androidx.compose.ui.platform.LocalContext.current
         LaunchedEffect(App.userId) { Notifs.checkAdmin() }
-        LaunchedEffect(Unit) { if (App.loggedIn && registerDevice()) { BanInfo.msg = banMessage(); App.logout() }; Feed.init(appCtx); if (Feed.videos.isEmpty() && !Feed.loading) Feed.load() }
+        LaunchedEffect(Unit) { if (App.loggedIn && registerDevice()) { BanInfo.msg = banMessage(); App.logout() }; Feed.init(appCtx); if (App.loggedIn) syncProfile(); if (Feed.videos.isEmpty() && !Feed.loading) Feed.load() }
         UpdatePrompt()
         BanInfo.msg?.let { m -> AlertDialog(onDismissRequest = { BanInfo.msg = null }, confirmButton = { TextButton(onClick = { BanInfo.msg = null }) { Text("حسناً", fontFamily = Cairo) } }, title = { Text("حسابك محظور", fontFamily = Cairo) }, text = { Text(m, fontFamily = Cairo) }) }
         ShareProgressHost()
