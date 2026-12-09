@@ -86,6 +86,7 @@ fun NotificationsScreen(onBack: () -> Unit, onOpenVideo: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
             .navigationBarsPadding()
             .padding(horizontal = 16.dp)

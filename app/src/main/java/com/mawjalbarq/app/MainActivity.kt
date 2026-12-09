@@ -14,8 +14,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        hidePhoneStatusBar()
-        App.init(applicationContext); Media.init(applicationContext); ProfileCache.init(applicationContext); HomePrefs.init(applicationContext)
+        syncPhoneStatusBar()
+        App.init(applicationContext); Media.init(applicationContext); ProfileCache.init(applicationContext); HomePrefs.init(applicationContext); NavPrefs.init(applicationContext); OnboardingGuide.init(applicationContext)
         Feed.init(applicationContext)
         PushWorker.ensureChannel(applicationContext); PushWorker.schedule(applicationContext)
         handleNotifIntent(intent)
@@ -38,19 +38,20 @@ class MainActivity : ComponentActivity() {
         PendingNotifNav.videoId = vid
         i.removeExtra("open_video_id")
     }
-    private fun hidePhoneStatusBar() {
+    private fun syncPhoneStatusBar() {
         val ctrl = WindowCompat.getInsetsController(window, window.decorView)
         ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        ctrl.hide(WindowInsetsCompat.Type.statusBars())
+        if (Ui.inClips) ctrl.hide(WindowInsetsCompat.Type.statusBars())
+        else ctrl.show(WindowInsetsCompat.Type.statusBars())
     }
     override fun onResume() {
         super.onResume()
-        hidePhoneStatusBar()
+        syncPhoneStatusBar()
         PermissionHub.notifyPermissionUpdated()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hidePhoneStatusBar()
+        if (hasFocus) syncPhoneStatusBar()
     }
     override fun onStart() { super.onStart(); Fg.on = true }
     override fun onStop() { Fg.on = false; super.onStop() }

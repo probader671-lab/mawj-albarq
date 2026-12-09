@@ -525,6 +525,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 16.dp)
@@ -822,7 +823,8 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                     archiveOk = false
                     UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, bigSrc) { Feed.load(); onDone() }
                     title = ""; desc = ""; uri = null
-                    status = ""
+                    status = "تم النشر في الخلفية! جارٍ تجهيز ورفع المقطع..."
+                    android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) { status = "حدث خطأ غير متوقع" }
                 busy = false
             }
@@ -1058,6 +1060,7 @@ private fun UploadLoginGate(onNeedLogin: () -> Unit) {
                     )
                 )
             }
+            .statusBarsPadding()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
             .navigationBarsPadding()
     ) {

@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.StayCurrentLandscape
 import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -156,33 +158,135 @@ fun ProfileHeader(p: ProfileData, onPlay: (String) -> Unit, isMe: Boolean = fals
                 }
             }
         }
-        Column(Modifier.offset(y = (-38).dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.offset(y = (-36).dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (p.bio.isNotBlank()) Text(p.bio, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Tajawal, fontSize = 14.sp)
             extra()
         }
         var showFollowers by remember { mutableStateOf(false) }
         if (showFollowers) FollowersSheet(p.id) { showFollowers = false }
-        Row(Modifier.offset(y = (-24).dp).fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(Triple("المتابعون", p.followers.toLong(), true), Triple("المقاطع", p.videos.size.toLong(), false)).forEach { (l, n, tap) ->
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                        .then(if (tap) Modifier.clickable { showFollowers = true } else Modifier).padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+        val statsShape = RoundedCornerShape(14.dp)
+        val statsBg = Brush.horizontalGradient(
+            if (Pal.isDark) listOf(Color(0xFF161D2A), Color(0xFF121822))
+            else listOf(Color(0xFFFFFFFF), Color(0xFFF8FAFD))
+        )
+        val statsBorder = MaterialTheme.colorScheme.outline.copy(alpha = if (Pal.isDark) 0.34f else 0.22f)
+        val dividerCol = MaterialTheme.colorScheme.outline.copy(alpha = if (Pal.isDark) 0.26f else 0.18f)
+        Row(
+            Modifier
+                .offset(y = (-22).dp)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp)
+                .clip(statsShape)
+                .background(statsBg)
+                .border(1.dp, statsBorder, statsShape)
+                .testTag("profile_stats_bar"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .clickable { showFollowers = true }
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("profile_followers_stat"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = if (Pal.isDark) 0.16f else 0.12f)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(formatCount(n), color = Ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
-                    Text(l, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Tajawal, fontSize = 12.sp)
+                    Icon(
+                        Icons.Filled.People,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        formatCount(p.followers.toLong()),
+                        color = Ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        "المتابعون",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = Tajawal,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "عرض المتابعين",
+                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Box(Modifier.width(1.dp).height(28.dp).background(dividerCol))
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .testTag("profile_clips_stat"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = if (Pal.isDark) 0.16f else 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.VideoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        formatCount(p.videos.size.toLong()),
+                        color = Ink,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo,
+                        lineHeight = 20.sp
+                    )
+                    Text(
+                        "المقاطع",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = Tajawal,
+                        fontSize = 11.5.sp,
+                        lineHeight = 14.sp
+                    )
                 }
             }
         }
-        if (p.videos.isEmpty()) {
-            ProfileEmptyVideos(
-                message = "لا توجد مقاطع بعد",
-                icon = Icons.Filled.VideoLibrary,
-                actionLabel = if (isMe && onUpload != null) "ارفع أول مقطع" else null,
-                onAction = onUpload
-            )
-        } else {
-            ProfilePortraitGrid(p.videos, onPlay)
+        Box(Modifier.offset(y = (-10).dp)) {
+            if (p.videos.isEmpty()) {
+                ProfileEmptyVideos(
+                    message = "لا توجد مقاطع بعد",
+                    icon = Icons.Filled.VideoLibrary,
+                    actionLabel = if (isMe && onUpload != null) "ارفع أول مقطع" else null,
+                    onAction = onUpload
+                )
+            } else {
+                ProfilePortraitGrid(p.videos, onPlay)
+            }
         }
     }
 }

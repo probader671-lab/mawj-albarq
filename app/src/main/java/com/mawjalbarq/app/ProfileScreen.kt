@@ -4,14 +4,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -57,33 +59,96 @@ fun ProfileScreen(prefs: ThemePrefs, onOpenFeed: () -> Unit = {}, onSuggestions:
                         ctx0.getSharedPreferences("posts", android.content.Context.MODE_PRIVATE).edit().putStringSet("saved", savedIds.toSet()).apply()
                     }, { savedOpen = false }, { v -> savedOpen = false; Feed.minimizedVideo = null; Feed.activeVideo = v }, { savedOpen = false })
                 }
-                OutlinedButton(onClick = { savedOpen = true }) {
-                    Icon(Icons.Filled.Bookmark, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("المحفوظات")
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { edit = true }) {
-                        Icon(Icons.Filled.Edit, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("تعديل الملف")
-                    }
-                    OutlinedButton(onClick = { App.logout() }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("تسجيل الخروج")
-                    }
+                val isDark = Pal.isDark
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompactProfileAction(
+                        label = "تعديل الملف",
+                        icon = Icons.Filled.Edit,
+                        bg = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.14f else 0.10f),
+                        border = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        textColor = Ink,
+                        testTagName = "profile_edit_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = { edit = true }
+                    )
+                    CompactProfileAction(
+                        label = "المحفوظات",
+                        icon = Icons.Filled.Bookmark,
+                        bg = MaterialTheme.colorScheme.secondary.copy(alpha = if (isDark) 0.14f else 0.10f),
+                        border = MaterialTheme.colorScheme.secondary.copy(alpha = 0.36f),
+                        iconTint = MaterialTheme.colorScheme.secondary,
+                        textColor = Ink,
+                        testTagName = "profile_saved_button",
+                        modifier = Modifier.weight(1f),
+                        onClick = { savedOpen = true }
+                    )
                 }
             }
             if (edit) EditProfileSheet(d) { ok -> edit = false; if (ok) scope.launch { me = App.userId?.let { loadProfile(it) } } }
         } ?: Text(App.name, color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontFamily = Cairo)
-        Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = onSuggestions) {
-            Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("لوحة الاقتراحات")
-        }
+        Spacer(Modifier.height(4.dp))
+        CompactProfileAction(
+            label = "لوحة الاقتراحات",
+            icon = Icons.Filled.Lightbulb,
+            bg = LampYellow.copy(alpha = if (Pal.isDark) 0.13f else 0.16f),
+            border = LampYellow.copy(alpha = if (Pal.isDark) 0.42f else 0.55f),
+            iconTint = LampYellowInk,
+            textColor = Ink,
+            testTagName = "profile_suggestions_button",
+            modifier = Modifier.padding(horizontal = 4.dp).widthIn(max = 180.dp),
+            onClick = onSuggestions
+        )
+    }
+}
 
+@Composable
+private fun CompactProfileAction(
+    label: String,
+    icon: ImageVector,
+    bg: Color,
+    border: Color,
+    iconTint: Color,
+    textColor: Color,
+    testTagName: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .testTag(testTagName),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(35.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(bg)
+                .border(1.dp, border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(icon, null, tint = iconTint, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(
+                label,
+                color = textColor,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = Cairo,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

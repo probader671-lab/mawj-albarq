@@ -372,7 +372,8 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                 ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (fs) ctrl.hide(WindowInsetsCompat.Type.systemBars())
                 else {
-                    ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    if (Ui.inClips) ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    else ctrl.show(WindowInsetsCompat.Type.statusBars())
                     ctrl.show(WindowInsetsCompat.Type.navigationBars())
                 }
             }
@@ -382,7 +383,8 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                 (ctx as? Activity)?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 if (targetWin != null) {
                     val ctrl = WindowCompat.getInsetsController(targetWin, view)
-                    ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    if (Ui.inClips) ctrl.hide(WindowInsetsCompat.Type.statusBars())
+                    else ctrl.show(WindowInsetsCompat.Type.statusBars())
                     ctrl.show(WindowInsetsCompat.Type.navigationBars())
                 }
             }
@@ -1064,133 +1066,57 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                                 }
                             }
 
-                            // Comments Section matching watchorview.html
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    "التعليقات",
-                                    color = white,
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = Cairo
-                                )
-                                Text(
-                                    "(${comments?.size ?: liveCur.comments})",
-                                    color = grey,
-                                    fontSize = 15.sp,
-                                    fontFamily = Cairo
-                                )
-                            }
+                            // Coordinated Comments Section
+                            CommentsHeaderBar(
+                                count = comments?.size ?: liveCur.comments,
+                                darkSurface = true,
+                                adminSlot = { AdminVideoBar(liveCur) { onClose() } }
+                            )
+                            Spacer(Modifier.height(8.dp))
 
-                            AdminVideoBar(liveCur) { onClose() }
-                            Spacer(Modifier.height(14.dp))
-
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Avatar(App.avatar, App.name.ifBlank { "م" }, 40)
-                                Row(
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(25.dp))
-                                        .background(Color(0x14FFFFFF))
-                                        .border(0.75.dp, WatchCardBorder, RoundedCornerShape(25.dp))
-                                        .padding(start = 14.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                                        if (cText.isEmpty()) {
-                                            Text("أضف تعليقاً...", color = grey, fontSize = 13.5.sp, fontFamily = Cairo)
+                            FormattedCommentComposer(
+                                text = cText,
+                                onTextChange = { cText = it },
+                                sending = sending,
+                                loggedIn = App.loggedIn,
+                                darkSurface = true,
+                                inputTag = "player_comment_input",
+                                sendTag = "player_comment_send",
+                                onNeedLogin = { needLogin() },
+                                onSend = {
+                                    if (needLogin()) return@FormattedCommentComposer
+                                    val t = cText.trim()
+                                    if (t.isBlank() || sending) return@FormattedCommentComposer
+                                    sending = true
+                                    scope.launch {
+                                        if (Feed.addComment(cur.id, t)) {
+                                            cText = ""
+                                            CommentCelebration.trigger(t)
+                                            comments = Feed.comments(cur.id) ?: comments
+                                        } else {
+                                            android.widget.Toast.makeText(ctx, "تعذر نشر التعليق", android.widget.Toast.LENGTH_SHORT).show()
                                         }
-                                        BasicTextField(
-                                            value = cText,
-                                            onValueChange = { cText = it },
-                                            maxLines = 3,
-                                            textStyle = TextStyle(color = white, fontSize = 13.5.sp, fontFamily = Cairo),
-                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                            modifier = Modifier.fillMaxWidth().testTag("player_comment_input")
-                                        )
-                                    }
-                                    Spacer(Modifier.width(6.dp))
-                                    val canSend = cText.isNotBlank() && !sending
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .background(if (canSend) MaterialTheme.colorScheme.primary else Color(0x1EFFFFFF))
-                                            .clickable(enabled = canSend) {
-                                                if (needLogin()) return@clickable
-                                                val t = cText.trim()
-                                                sending = true
-                                                scope.launch {
-                                                    if (Feed.addComment(cur.id, t)) {
-                                                        cText = ""
-                                                        comments = Feed.comments(cur.id) ?: comments
-                                                    }
-                                                    sending = false
-                                                }
-                                            }
-                                            .size(36.dp)
-                                            .testTag("player_comment_send")
-                                    ) {
-                                        if (sending) Text("...", color = Color.White, fontSize = 13.sp, fontFamily = Cairo)
-                                        else Icon(Icons.Filled.Send, "إرسال", tint = if (canSend) Color.White else grey, modifier = Modifier.size(18.dp))
+                                        sending = false
                                     }
                                 }
-                            }
+                            )
 
                             val l = comments
                             if (l == null) {
                                 ListSkeleton(3, Modifier.padding(16.dp))
                             } else if (l.isEmpty()) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(vertical = 22.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Filled.ChatBubbleOutline, null, tint = grey.copy(alpha = 0.65f), modifier = Modifier.size(34.dp))
-                                    Text("لا توجد تعليقات بعد. كن أول من يعلق!", color = grey, fontSize = 13.sp, fontFamily = Cairo)
-                                }
+                                CommentsEmptyState(darkSurface = true)
                             } else {
-                                Column(Modifier.padding(top = 14.dp)) {
-                                    l.forEachIndexed { idx, c ->
-                                        Row(
-                                            Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                        ) {
-                                            Avatar(c.avatar, c.author, 38)
-                                            Column(Modifier.weight(1f)) {
-                                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                    Row(
-                                                        Modifier.weight(1f),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        Text(
-                                                            c.author,
-                                                            color = white,
-                                                            fontSize = 13.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            fontFamily = Cairo,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                        if (c.verified) VerifiedBadge(13)
-                                                    }
-                                                    if (c.at.isNotBlank()) {
-                                                        Text(c.at, color = grey, fontSize = 11.5.sp)
-                                                    }
-                                                }
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(c.text, color = white.copy(alpha = 0.92f), fontSize = 13.5.sp, lineHeight = 20.sp)
-                                                AdminCommentBar(c) { comments = comments?.filter { it.id != c.id } }
-                                            }
-                                        }
-                                        if (idx < l.size - 1) {
-                                            HorizontalDivider(thickness = 0.75.dp, color = Color(0x10FFFFFF))
-                                        }
+                                Column(
+                                    Modifier.padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    l.forEach { c ->
+                                        FormattedCommentCard(
+                                            c = c,
+                                            darkSurface = true,
+                                            adminBar = { AdminCommentBar(c) { comments = comments?.filter { it.id != c.id } } }
+                                        )
                                     }
                                     if (l.size >= Feed.COMMENTS_PAGE && l.size % Feed.COMMENTS_PAGE == 0 && !noMoreComments) {
                                         TextButton(onClick = {

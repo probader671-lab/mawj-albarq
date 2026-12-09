@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
@@ -22,6 +25,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
@@ -105,26 +110,63 @@ fun AccentPicker(prefs: ThemePrefs, compact: Boolean, modifier: Modifier = Modif
 @Composable
 fun SettingsSheet(prefs: ThemePrefs, onClose: () -> Unit) {
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp).navigationBarsPadding()) {
-            Text("الإعدادات", color = Ink, fontSize = 20.sp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp)
+                .navigationBarsPadding()
+        ) {
+            Text("الإعدادات", color = Ink, fontSize = 20.sp, fontFamily = Cairo, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (prefs.dark) "الوضع الداكن" else "الوضع الفاتح", color = Ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(if (prefs.dark) "الوضع الداكن" else "الوضع الفاتح", color = Ink, fontSize = 15.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
                 DayNightToggle(dark = prefs.dark) { prefs.applyDark(!prefs.dark) }
             }
             Spacer(Modifier.height(16.dp))
-            Text("لون التطبيق", color = Ink, fontSize = 15.sp)
+            Text("لون التطبيق", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
             Spacer(Modifier.height(8.dp))
             AccentPicker(prefs, compact = false)
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("توفير البيانات", color = Ink, fontSize = 15.sp)
-                    Text("فيديو أخف (480p) للهواتف الضعيفة والنت البطيء", color = Color(0xFF8A8F9C), fontSize = 12.sp)
+                    Text("تبديل زر المقاطع والرئيسية", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
+                    Text("نقل زر المقاطع إلى أقصى اليمين مكان الرئيسية", color = Color(0xFF8A8F9C), fontSize = 12.sp, fontFamily = Tajawal)
                 }
-                androidx.compose.material3.Switch(checked = Media.dataSaver, onCheckedChange = { Media.setSaver(it) })
+                androidx.compose.material3.Switch(
+                    checked = NavPrefs.swapHomeClips,
+                    onCheckedChange = { NavPrefs.setSwap(it) },
+                    modifier = Modifier.testTag("settings_swap_tabs_switch")
+                )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = { onClose(); OnboardingGuide.replay() },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("settings_replay_guide")
+            ) {
+                Text("جولة تعليم التطبيق", fontFamily = Cairo)
+            }
+            if (App.loggedIn) {
+                Spacer(Modifier.height(10.dp))
+                val dangerTint = if (Pal.isDark) Color(0xFFF87171) else Color(0xFFDC2626)
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { onClose(); App.logout() },
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                    colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFFEF4444).copy(alpha = if (Pal.isDark) 0.12f else 0.08f),
+                        contentColor = dangerTint
+                    ),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_logout_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, null, tint = dangerTint, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("تسجيل الخروج", fontFamily = Cairo, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             val uctx = androidx.compose.ui.platform.LocalContext.current
             Text("سياسة الخصوصية", color = androidx.compose.material3.MaterialTheme.colorScheme.primary, fontSize = 15.sp, modifier = Modifier.clickable {
                 uctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://probader671-lab.github.io/mawj-albarq/")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))

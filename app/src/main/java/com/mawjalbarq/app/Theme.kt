@@ -52,6 +52,8 @@ object Pal {
 }
 val Ink: Color get() = if (Pal.isDark) Color.White else Color(0xFF111827)
 val PageBg: Color get() = if (Pal.isDark) Color.Black else Color(0xFFF2F4F8)
+val LampYellow = Color(0xFFFFD21F)
+val LampYellowInk: Color get() = if (Pal.isDark) Color(0xFFFFD21F) else Color(0xFFD99B00)
 
 @Composable
 fun DarkLock() { DisposableEffect(Unit) { Pal.lock++; onDispose { Pal.lock-- } } }
@@ -60,12 +62,15 @@ fun DarkLock() { DisposableEffect(Unit) { Pal.lock++; onDispose { Pal.lock-- } }
 fun MawjTheme(accent: Accent, content: @Composable () -> Unit) {
     val dark = Pal.isDark
     val view = androidx.compose.ui.platform.LocalView.current
-    LaunchedEffect(view, dark) {
+    val hideStatus = Ui.inClips
+    LaunchedEffect(view, dark, hideStatus) {
         (view.context as? android.app.Activity)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
                 isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
                 systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                if (hideStatus) hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+                else show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
             }
         }
     }

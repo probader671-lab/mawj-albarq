@@ -234,7 +234,7 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Lightbulb, null, tint = LampYellow, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("الاقتراحات", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo)
                 }

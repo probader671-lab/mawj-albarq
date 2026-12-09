@@ -672,7 +672,7 @@ object Feed {
                     text = o.optString("content"),
                     author = pr?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
                     avatar = if (pr == null || pr.isNull("avatar_url")) null else pr.optString("avatar_url"),
-                    at = o.optString("created_at").take(10),
+                    at = formatVideoDate(o.optString("created_at")),
                     likes = o.optInt("likes", 0),
                     verified = pr?.optBoolean("verified", false) == true,
                     userId = o.optString("user_id"),

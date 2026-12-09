@@ -193,7 +193,14 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
     var reportPost by remember { mutableStateOf<Post?>(null) }
     var creatorId by remember { mutableStateOf<String?>(null) }
     var previewImage by remember { mutableStateOf<String?>(null) }
+    var postPublishedNotice by remember { mutableStateOf(false) }
     val dismissedIds = remember { mutableStateListOf<String>() }
+    LaunchedEffect(postPublishedNotice) {
+        if (postPublishedNotice) {
+            kotlinx.coroutines.delay(3000)
+            postPublishedNotice = false
+        }
+    }
 
     fun refresh() {
         scope.launch {
@@ -291,7 +298,7 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                 } else onNeedLogin()
             }
             Spacer(Modifier.width(6.dp))
-            HeaderIconBtn(Icons.Filled.Lightbulb, "الاقتراحات", "posts_suggestions_button") { onSuggestions() }
+            HeaderIconBtn(Icons.Filled.Lightbulb, "الاقتراحات", "posts_suggestions_button", tint = LampYellowInk) { onSuggestions() }
             Spacer(Modifier.width(6.dp))
             HeaderIconBtn(
                 if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
@@ -308,6 +315,21 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                 HeaderIconBtn(Icons.Filled.Bookmark, "المحفوظات", "posts_saved_button") {
                     showSaved = true
                 }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(visible = postPublishedNotice) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF10B981).copy(alpha = if (Pal.isDark) 0.16f else 0.12f))
+                    .padding(horizontal = 14.dp, vertical = 9.dp)
+                    .testTag("post_published_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.CheckCircle, null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                Text("تم النشر بنجاح!", color = Ink, fontFamily = Cairo, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -662,6 +684,8 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                                 busy = false
                                 if (c in 200..299) {
                                     composing = false
+                                    postPublishedNotice = true
+                                    android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
                                     refresh()
                                 }
                             }
@@ -684,7 +708,7 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
 }
 
 @Composable
-private fun HeaderIconBtn(icon: ImageVector, desc: String, tag: String, onClick: () -> Unit) {
+private fun HeaderIconBtn(icon: ImageVector, desc: String, tag: String, tint: Color = Ink, onClick: () -> Unit) {
     Box(
         Modifier
             .size(38.dp)
@@ -695,7 +719,7 @@ private fun HeaderIconBtn(icon: ImageVector, desc: String, tag: String, onClick:
             .testTag(tag),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, desc, tint = Ink, modifier = Modifier.size(20.dp))
+        Icon(icon, desc, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -1012,6 +1036,7 @@ private fun PostActionItem(
 @Composable
 private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     var list by remember { mutableStateOf<List<Comment>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
@@ -1023,7 +1048,7 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
         val cur = list ?: return
         val last = cur.lastOrNull() ?: return
         val ts = java.net.URLEncoder.encode(last.ts, "UTF-8")
-        val (c, t) = api("GET", "/rest/v1/post_comments?post_id=eq.${post.id}&is_deleted=eq.false&select=id,content,created_at,profiles!post_comments_user_id_fkey(full_name,avatar_url)&or=(created_at.lt.$ts,and(created_at.eq.$ts,id.lt.${last.id}))&order=created_at.desc,id.desc&limit=${Feed.COMMENTS_PAGE}")
+        val (c, t) = api("GET", "/rest/v1/post_comments?post_id=eq.${post.id}&is_deleted=eq.false&select=id,user_id,content,created_at,profiles!post_comments_user_id_fkey(full_name,avatar_url,verified)&or=(created_at.lt.$ts,and(created_at.eq.$ts,id.lt.${last.id}))&order=created_at.desc,id.desc&limit=${Feed.COMMENTS_PAGE}")
         if (c != 200) return
         try {
             val a = JSONArray(t)
@@ -1033,7 +1058,10 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
                     id = o.getString("id"), text = o.optString("content"),
                     author = pr?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
                     avatar = if (pr == null || pr.isNull("avatar_url")) null else pr.optString("avatar_url").ifBlank { null },
-                    at = formatRelativeTime(o.optString("created_at")), ts = o.optString("created_at")
+                    at = formatRelativeTime(o.optString("created_at")),
+                    verified = pr?.optBoolean("verified", false) == true,
+                    userId = o.optString("user_id"),
+                    ts = o.optString("created_at")
                 )
             }
             val seen = cur.mapTo(HashSet()) { it.id }
@@ -1046,7 +1074,7 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
         failed = false
         val (c, t) = api(
             "GET",
-            "/rest/v1/post_comments?post_id=eq.${post.id}&is_deleted=eq.false&select=id,content,created_at,profiles!post_comments_user_id_fkey(full_name,avatar_url)&order=created_at.desc,id.desc&limit=${Feed.COMMENTS_PAGE}"
+            "/rest/v1/post_comments?post_id=eq.${post.id}&is_deleted=eq.false&select=id,user_id,content,created_at,profiles!post_comments_user_id_fkey(full_name,avatar_url,verified)&order=created_at.desc,id.desc&limit=${Feed.COMMENTS_PAGE}"
         )
         if (c == 200) {
             try {
@@ -1060,6 +1088,8 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
                         author = pr?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
                         avatar = if (pr == null || pr.isNull("avatar_url")) null else pr.optString("avatar_url").ifBlank { null },
                         at = formatRelativeTime(o.optString("created_at")),
+                        verified = pr?.optBoolean("verified", false) == true,
+                        userId = o.optString("user_id"),
                         ts = o.optString("created_at")
                     )
                 }
@@ -1086,7 +1116,10 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
             )
             if (c in 200..299) {
                 text = ""
+                CommentCelebration.trigger(t)
                 load()
+            } else {
+                android.widget.Toast.makeText(ctx, "تعذر نشر التعليق", android.widget.Toast.LENGTH_SHORT).show()
             }
             sending = false
         }
@@ -1098,117 +1131,53 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle(color = if (Pal.isDark) Color(0x55FFFFFF) else Color(0x55000000)) }
     ) {
+        val dark = Pal.isDark
         Column(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 340.dp, max = 580.dp)
+                .heightIn(min = 360.dp, max = 600.dp)
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.ModeComment, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("التعليقات", color = Ink, fontSize = 18.sp, fontFamily = Cairo)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "${list?.size ?: post.comments}",
-                    color = MaterialTheme.colorScheme.primary,
-                    fontSize = 12.sp,
-                    fontFamily = Cairo,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                        .padding(horizontal = 10.dp, vertical = 2.dp)
-                )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onClose, modifier = Modifier.minimumInteractiveComponentSize()) {
-                    Icon(Icons.Filled.Close, "إغلاق", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            CommentsHeaderBar(
+                count = list?.size ?: post.comments,
+                darkSurface = dark,
+                onClose = onClose
+            )
 
             Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
                 val l = list
                 when {
-                    failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("تعذر تحميل التعليقات", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo)
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { scope.launch { load() } }) { Text("إعادة المحاولة", fontFamily = Cairo) }
-                    }
+                    failed -> CommentsErrorState(darkSurface = dark, onRetry = { scope.launch { load() } }, modifier = Modifier.align(Alignment.Center))
                     l == null -> ListSkeleton(5, Modifier.padding(16.dp))
-                    l.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Outlined.ModeComment, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(38.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Text("لا توجد تعليقات بعد", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
-                        Text("كن أول من يشارك رأيه!", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                    l.isEmpty() -> CommentsEmptyState(darkSurface = dark, modifier = Modifier.align(Alignment.Center))
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
                         items(l, key = { it.id }) { c ->
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (Pal.isDark) Color(0xFF1A2230) else Color(0xFFF1F3F8))
-                                    .border(0.75.dp, if (Pal.isDark) Color(0x18FFFFFF) else Color(0x1F000000), RoundedCornerShape(16.dp))
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Avatar(c.avatar, c.author, 36)
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(c.author, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontFamily = Cairo, modifier = Modifier.weight(1f, false))
-                                        if (c.at.isNotBlank()) {
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(c.at, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                        }
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(c.text, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
-                                }
-                            }
+                            FormattedCommentCard(c = c, darkSurface = dark)
                         }
                         if (moreC) item(key = "more_post_comments") {
                             LaunchedEffect(l.size) { loadMoreC() }
-                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            }
                         }
                     }
                 }
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-            if (!App.loggedIn) {
-                Button(
-                    onClick = onNeedLogin,
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-                ) { Text("سجّل الدخول للتعليق", fontFamily = Cairo) }
-            } else {
-                Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        modifier = Modifier.weight(1f).testTag("post_comment_input"),
-                        placeholder = { Text("اكتب تعليقاً...") },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(24.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { send() })
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        enabled = text.isNotBlank() && !sending,
-                        onClick = { send() },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(if (text.isNotBlank() && !sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                            .testTag("post_comment_send")
-                    ) {
-                        PigeonSend(sending, if (text.isNotBlank()) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
+            FormattedCommentComposer(
+                text = text,
+                onTextChange = { text = it },
+                sending = sending,
+                loggedIn = App.loggedIn,
+                darkSurface = dark,
+                inputTag = "post_comment_input",
+                sendTag = "post_comment_send",
+                onNeedLogin = onNeedLogin,
+                onSend = { send() }
+            )
         }
     }
 }

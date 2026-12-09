@@ -220,14 +220,39 @@ private fun WatchFeedVideoCard(
     }
 }
 
-/** Two compact cards per row so more videos fit on the home page. */
-/** Home layout: false = two cards per row, true = YouTube-style, one big card per row. Toggled by tapping the app icon in the header. */
+/** Home layout modes (2 modes): true = YouTube-style wide 1-col layout (wide videos only), false = 2-col grid (other/portrait videos). Toggled by tapping "موج البرق" or the app logo in the header. */
 object HomePrefs {
     private var sp: android.content.SharedPreferences? = null
-    var big by androidx.compose.runtime.mutableStateOf(false)
+    var wideMode by androidx.compose.runtime.mutableStateOf(true)
         private set
-    fun init(ctx: android.content.Context) { sp = ctx.applicationContext.getSharedPreferences("home", android.content.Context.MODE_PRIVATE); big = sp?.getBoolean("big", false) ?: false }
-    fun toggle() { big = !big; sp?.edit()?.putBoolean("big", big)?.apply() }
+    fun init(ctx: android.content.Context) {
+        sp = ctx.applicationContext.getSharedPreferences("home", android.content.Context.MODE_PRIVATE)
+        wideMode = sp?.getBoolean("wide_only_mode", true) ?: true
+    }
+    fun toggle() {
+        wideMode = !wideMode
+        sp?.edit()?.putBoolean("wide_only_mode", wideMode)?.apply()
+    }
+    fun modeLabel(): String = if (wideMode) "الوضع العريض (الفيديوهات العريضة)" else "عرض الفيديوهات الأخرى"
+}
+
+@Composable
+private fun ColoredVideoDivider() {
+    val colors = listOf(
+        Color.Transparent,
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.78f),
+        LampYellow.copy(alpha = 0.78f),
+        MaterialTheme.colorScheme.secondary.copy(alpha = 0.78f),
+        Color.Transparent
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 2.dp)
+            .height(1.5.dp)
+            .clip(CircleShape)
+            .background(Brush.horizontalGradient(colors))
+    )
 }
 
 @Composable
@@ -288,8 +313,9 @@ fun HomeScreen(
         }
     }
 
-    // Only horizontal videos appear in Home; portrait clips belong exclusively to ClipsScreen
-    val all = Feed.videos.toList()
+    // Default Home shows wide (landscape) videos in classic 1-col wide mode; switching mode reveals the other (portrait) videos in grid mode
+    val wideMode = HomePrefs.wideMode
+    val all = if (wideMode) Feed.videos.filter { !it.portrait } else Feed.videos.filter { it.portrait }
     // debounce: filter once typing pauses (400 ms) instead of on every keystroke
     var dq by remember { mutableStateOf("") }
     LaunchedEffect(q) { if (q.isBlank()) dq = "" else { kotlinx.coroutines.delay(400); dq = q } }
@@ -304,11 +330,11 @@ fun HomeScreen(
     val totalItems by remember {
         derivedStateOf { list.layoutInfo.totalItemsCount }
     }
-    LaunchedEffect(lastVisible, totalItems, vids.size, Feed.loading, Feed.loadingMore, Feed.hasMore, q) {
+    LaunchedEffect(lastVisible, totalItems, vids.size, Feed.loading, Feed.loadingMore, Feed.hasMore, q, wideMode) {
         if (q.isBlank() && !Feed.loading && !Feed.loadingMore && Feed.hasMore) {
             val remaining = (totalItems - 1 - lastVisible).coerceAtLeast(0)
             if (vids.size < 10 || remaining < 10) {
-                Feed.loadMore(ensureWide = true)
+                Feed.loadMore(ensureWide = wideMode)
             }
         }
     }
@@ -318,7 +344,7 @@ fun HomeScreen(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WatchBg), contentAlignment = Alignment.TopCenter) {
-        val cols = if (HomePrefs.big) 1 else if (maxWidth >= 600.dp) 3 else 2
+        val cols = if (wideMode) 1 else if (maxWidth >= 600.dp) 3 else 2
         Column(Modifier.fillMaxSize().statusBarsPadding().widthIn(max = 920.dp)) {
             val haptic = LocalHapticFeedback.current
             Row(
@@ -329,32 +355,36 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val tctx = androidx.compose.ui.platform.LocalContext.current
-                Box(
+                Row(
                     Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             HomePrefs.toggle()
-                            android.widget.Toast.makeText(tctx, if (HomePrefs.big) "عرض كبير (صف واحد)" else "عرض الشبكة", android.widget.Toast.LENGTH_SHORT).show()
-                        },
-                    contentAlignment = Alignment.Center
-                ) { Image38() }
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    "موج البرق",
-                    color = WatchTextMain,
-                    fontFamily = Cairo,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                            android.widget.Toast.makeText(tctx, HomePrefs.modeLabel(), android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 4.dp)
+                        .testTag("home_mode_toggle"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image38()
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "موج البرق",
+                        color = WatchTextMain,
+                        fontFamily = Cairo,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 BadgedBox(badge = { if (Notifs.unread > 0) Badge { Text(Notifs.unread.toString()) } }) {
                     RoundBtn(Icons.Filled.Notifications, "الإشعارات", 34, WatchTextMain, onClick = onNotifs)
                 }
-                RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 34, MaterialTheme.colorScheme.secondary, onClick = onSuggestions)
+                RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 34, LampYellowInk, onClick = onSuggestions)
                 RoundBtn(
                     if (searching) Icons.Filled.Close else Icons.Filled.Search,
                     "بحث",
@@ -490,10 +520,19 @@ fun HomeScreen(
                             } else {
                                 Icon(Icons.Filled.VideoLibrary, null, tint = WatchTextSec, modifier = Modifier.size(44.dp))
                                 Text(
-                                    if (q.isNotBlank()) "لا توجد نتائج مطابقة" else "لا توجد فيديوهات بعد",
+                                    when {
+                                        q.isNotBlank() -> "لا توجد نتائج مطابقة"
+                                        wideMode -> "لا توجد فيديوهات عريضة حالياً"
+                                        else -> "لا توجد فيديوهات أخرى حالياً"
+                                    },
                                     color = WatchTextSec,
                                     fontFamily = Cairo
                                 )
+                                if (q.isBlank() && Feed.videos.isNotEmpty()) {
+                                    OutlinedButton(onClick = { HomePrefs.toggle() }, shape = RoundedCornerShape(50)) {
+                                        Text(if (wideMode) "عرض الفيديوهات الأخرى" else "عرض الفيديوهات العريضة", fontFamily = Cairo)
+                                    }
+                                }
                             }
                         }
                     }
@@ -516,8 +555,12 @@ fun HomeScreen(
                         }
                         val restAfterHero = if (hasHero) vids.drop(1) else vids
                         val featuredCount = if (q.isBlank()) minOf(4, restAfterHero.size) else restAfterHero.size
-                        itemsIndexed(restAfterHero.take(featuredCount).chunked(cols), key = { _, pr -> "top_${pr.first().id}" }) { _, pr ->
-                            CardRow(pr, cols, { open(it) }, { if (it.userId.isNotBlank()) creatorId = it.userId }, onNeedLogin, { reportFor = it })
+                        val topRows = restAfterHero.take(featuredCount).chunked(cols)
+                        itemsIndexed(topRows, key = { _, pr -> "top_${pr.first().id}" }) { rowIdx, pr ->
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CardRow(pr, cols, { open(it) }, { if (it.userId.isNotBlank()) creatorId = it.userId }, onNeedLogin, { reportFor = it })
+                                if (rowIdx < topRows.lastIndex || (q.isBlank() && vids.size > 5)) ColoredVideoDivider()
+                            }
                         }
                     }
                 }
@@ -525,8 +568,12 @@ fun HomeScreen(
                 if (q.isBlank() && vids.size > 5) {
                     val afterFive = vids.drop(5)
                     promptVid?.let { pv -> item(key = "reco_prompt") { InterestCard(pv) { yes -> Reco.answerPrompt(pv, yes); promptVid = null } } }
-                    itemsIndexed(afterFive.chunked(cols), key = { _, pr -> "feed_${pr.first().id}" }) { _, pr ->
-                        CardRow(pr, cols, { open(it) }, { if (it.userId.isNotBlank()) creatorId = it.userId }, onNeedLogin, { reportFor = it })
+                    val feedRows = afterFive.chunked(cols)
+                    itemsIndexed(feedRows, key = { _, pr -> "feed_${pr.first().id}" }) { rowIdx, pr ->
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CardRow(pr, cols, { open(it) }, { if (it.userId.isNotBlank()) creatorId = it.userId }, onNeedLogin, { reportFor = it })
+                            if (rowIdx < feedRows.lastIndex) ColoredVideoDivider()
+                        }
                     }
                 }
 

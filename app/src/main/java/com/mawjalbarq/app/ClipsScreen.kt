@@ -1262,7 +1262,7 @@ private fun ClipSettingsControl(
             )
             if (onSuggestions != null) {
                 DropdownMenuItem(
-                    leadingIcon = { Icon(Icons.Filled.Lightbulb, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp)) },
+                    leadingIcon = { Icon(Icons.Filled.Lightbulb, null, tint = LampYellow, modifier = Modifier.size(20.dp)) },
                     text = { Text("الاقتراحات", color = Color.White, fontFamily = Cairo) },
                     onClick = { onSuggestions.invoke(); menu = false }
                 )
@@ -1325,6 +1325,7 @@ private fun Action(
 @Composable
 private fun CommentsSheet(v: Video, onNeedLogin: () -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
     var list by remember { mutableStateOf<List<Comment>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
@@ -1356,7 +1357,10 @@ private fun CommentsSheet(v: Video, onNeedLogin: () -> Unit, onClose: () -> Unit
         scope.launch {
             if (Feed.addComment(v.id, t)) {
                 text = ""
+                CommentCelebration.trigger(t)
                 reload()
+            } else {
+                android.widget.Toast.makeText(ctx, "تعذر نشر التعليق", android.widget.Toast.LENGTH_SHORT).show()
             }
             sending = false
         }
@@ -1365,115 +1369,53 @@ private fun CommentsSheet(v: Video, onNeedLogin: () -> Unit, onClose: () -> Unit
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 340.dp, max = 580.dp)
+            .heightIn(min = 360.dp, max = 600.dp)
             .padding(horizontal = 16.dp)
             .navigationBarsPadding()
             .imePadding()
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Comment, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("التعليقات", color = Color.White, fontSize = 18.sp, fontFamily = Cairo)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "${list?.size ?: v.comments}",
-                color = MaterialTheme.colorScheme.primary,
-                fontSize = 12.sp,
-                fontFamily = Cairo,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                    .padding(horizontal = 10.dp, vertical = 2.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            AdminVideoBar(v) { onClose() }
-            IconButton(onClick = onClose, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.Filled.Close, "إغلاق", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        CommentsHeaderBar(
+            count = list?.size ?: v.comments,
+            darkSurface = true,
+            onClose = onClose,
+            adminSlot = { AdminVideoBar(v) { onClose() } }
+        )
 
         Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
             val l = list
             when {
-                failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("تعذر تحميل التعليقات", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo)
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { scope.launch { reload() } }) { Text("إعادة المحاولة", fontFamily = Cairo) }
-                }
+                failed -> CommentsErrorState(darkSurface = true, onRetry = { scope.launch { reload() } }, modifier = Modifier.align(Alignment.Center))
                 l == null -> ListSkeleton(5, Modifier.padding(16.dp))
-                l.isEmpty() -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Filled.ChatBubbleOutline, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text("لا توجد تعليقات بعد", color = Color.White, fontSize = 15.sp, fontFamily = Cairo)
-                    Text("كن أول من يشارك رأيه!", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                }
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 6.dp)) {
+                l.isEmpty() -> CommentsEmptyState(darkSurface = true, modifier = Modifier.align(Alignment.Center))
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
                     items(l, key = { it.id }) { c ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF1A2230))
-                                .border(0.75.dp, Color(0x18FFFFFF), RoundedCornerShape(16.dp))
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Avatar(c.avatar, c.author, 36)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(c.author, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontFamily = Cairo, modifier = Modifier.weight(1f, false))
-                                    if (c.at.isNotBlank()) {
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(c.at, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(c.text, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
-                                AdminCommentBar(c) { list = list?.filter { it.id != c.id } }
-                            }
-                        }
+                        FormattedCommentCard(
+                            c = c,
+                            darkSurface = true,
+                            adminBar = { AdminCommentBar(c) { list = list?.filter { it.id != c.id } } }
+                        )
                     }
                     if (moreC) item(key = "more_comments") {
                         LaunchedEffect(l.size) { loadMoreC() }
-                        Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                        Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
                     }
                 }
             }
         }
 
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-        if (!App.loggedIn) {
-            Button(
-                onClick = onNeedLogin,
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)
-            ) { Text("سجّل الدخول للتعليق", fontFamily = Cairo) }
-        } else {
-            Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.weight(1f).testTag("clip_comment_input"),
-                    placeholder = { Text("اكتب تعليقاً جميلاً...") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(24.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { sendComment() })
-                )
-                Spacer(Modifier.width(8.dp))
-                IconButton(
-                    enabled = text.isNotBlank() && !sending,
-                    onClick = { sendComment() },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(if (text.isNotBlank() && !sending) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, CircleShape)
-                        .testTag("clip_comment_send")
-                ) {
-                    PigeonSend(sending, if (text.isNotBlank()) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
+        FormattedCommentComposer(
+            text = text,
+            onTextChange = { text = it },
+            sending = sending,
+            loggedIn = App.loggedIn,
+            darkSurface = true,
+            inputTag = "clip_comment_input",
+            sendTag = "clip_comment_send",
+            onNeedLogin = onNeedLogin,
+            onSend = { sendComment() }
+        )
     }
 }

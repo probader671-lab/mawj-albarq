@@ -93,6 +93,8 @@ fun AppRoot(prefs: ThemePrefs) {
         }
         BoxWithConstraints(Modifier.fillMaxSize().background(PageBg)) {
             val isWide = maxWidth >= 600.dp
+            val clipsActive = sel == 1 && !suggestions && !notifs && !games && Feed.activeVideo == null
+            SideEffect { Ui.inClips = clipsActive }
             val showNav = Ui.barVisible && !(sel == 1 && Ui.deep) && !suggestions && !notifs && !games && Feed.activeVideo == null
             val visited = remember { mutableStateListOf(sel) }
             if (sel !in visited) visited.add(sel)
@@ -157,6 +159,7 @@ fun AppRoot(prefs: ThemePrefs) {
                     Box(
                         Modifier
                             .align(Alignment.TopCenter)
+                            .statusBarsPadding()
                             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Top))
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
@@ -234,7 +237,13 @@ fun AppRoot(prefs: ThemePrefs) {
             if (games) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { GamesScreen { games = false } }
             if (suggestions) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { SuggestionsScreen { suggestions = false } }
             Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
+            OnboardingOverlay(
+                onSelectTab = { sel = it },
+                onOpenSuggestions = { suggestions = true },
+                onToggleHomeVideoMode = { HomePrefs.toggle() }
+            )
             PermissionPromptHost()
+            CommentCelebrationHost()
         }
     }
 }
@@ -247,7 +256,9 @@ private fun MawjNavRail(sel: Int, onSel: (Int) -> Unit) {
         modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()
     ) {
         Spacer(Modifier.height(12.dp))
-        tabs.forEachIndexed { i, t ->
+        val order = if (NavPrefs.swapHomeClips) listOf(1, 0, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
+        order.forEach { i ->
+            val t = tabs[i]
             if (i == 2) {
                 FloatingActionButton(
                     onClick = { onSel(i) },
@@ -364,7 +375,9 @@ private fun PillBar(sel: Int, onSel: (Int) -> Unit, modifier: Modifier) {
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            tabs.forEachIndexed { i, t ->
+            val order = if (NavPrefs.swapHomeClips) listOf(1, 0, 2, 3, 4) else listOf(0, 1, 2, 3, 4)
+            order.forEach { i ->
+                val t = tabs[i]
                 if (i == 2) {
                     Box(
                         Modifier

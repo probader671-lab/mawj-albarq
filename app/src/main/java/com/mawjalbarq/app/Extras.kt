@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +30,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,7 +43,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /* ---------- continue watching ---------- */
-object Ui { var barVisible by mutableStateOf(true); var deep by mutableStateOf(false) }
+object Ui { var barVisible by mutableStateOf(true); var deep by mutableStateOf(false); var inClips by mutableStateOf(true) }
+
+object NavPrefs {
+    private var sp: android.content.SharedPreferences? = null
+    var swapHomeClips by mutableStateOf(false)
+        private set
+    fun init(ctx: Context) {
+        sp = ctx.applicationContext.getSharedPreferences("nav", Context.MODE_PRIVATE)
+        swapHomeClips = sp?.getBoolean("swap_home_clips", false) ?: false
+    }
+    fun setSwap(b: Boolean) {
+        swapHomeClips = b
+        sp?.edit()?.putBoolean("swap_home_clips", b)?.apply()
+    }
+}
 
 object Watch {
     fun save(ctx: Context, id: String) = ctx.getSharedPreferences("watch", Context.MODE_PRIVATE).edit().putString("last", id).apply()
@@ -266,41 +283,138 @@ data class Suggestion(val id: String, val text: String, val status: String = "op
 
 @Composable
 fun SuggestionsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var list by remember { mutableStateOf<List<Suggestion>?>(null) }
     var text by remember { mutableStateOf("") }
+    var publishing by remember { mutableStateOf(false) }
+    var publishedNotice by remember { mutableStateOf(false) }
+    var errorNotice by remember { mutableStateOf<String?>(null) }
     suspend fun load() {
         val (c, t) = api("GET", "/rest/v1/suggestions?select=id,content,status&order=created_at.desc&limit=50")
         if (c == 200) try { val a = JSONArray(t); list = (0 until a.length()).map { Suggestion(a.getJSONObject(it).getString("id"), a.getJSONObject(it).optString("content"), a.getJSONObject(it).optString("status", "open")) } } catch (_: Exception) {}
     }
     LaunchedEffect(Unit) { Notifs.checkAdmin(); load() }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("لوحة الاقتراحات", color = Color.White, fontSize = 22.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("رجوع") }
+    LaunchedEffect(publishedNotice) {
+        if (publishedNotice) {
+            kotlinx.coroutines.delay(3000)
+            publishedNotice = false
         }
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("اكتب فكرتك أو اقتراحك") }, minLines = 2)
-        Button(enabled = text.isNotBlank(), onClick = {
-            val t = text.trim(); text = ""
-            scope.launch {
-                val b = JSONObject().put("content", t); App.userId?.let { b.put("user_id", it) }
-                api("POST", "/rest/v1/suggestions", b.toString()); load()
+    }
+    val surf = MaterialTheme.colorScheme.surface
+    val cardBorder = MaterialTheme.colorScheme.outline.copy(alpha = if (Pal.isDark) 0.30f else 0.20f)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(LampYellow.copy(alpha = if (Pal.isDark) 0.16f else 0.22f))
+                    .border(1.dp, LampYellow.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Lightbulb, contentDescription = null, tint = LampYellowInk, modifier = Modifier.size(20.dp))
             }
-        }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text("نشر الاقتراح") }
+            Spacer(Modifier.width(10.dp))
+            Text("لوحة الاقتراحات", color = Ink, fontSize = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontFamily = Cairo, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack, modifier = Modifier.testTag("suggestions_back")) { Text("رجوع", fontFamily = Cairo) }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it; errorNotice = null },
+            modifier = Modifier.fillMaxWidth().testTag("suggestions_input"),
+            label = { Text("اكتب فكرتك أو اقتراحك", fontFamily = Cairo) },
+            shape = RoundedCornerShape(14.dp),
+            minLines = 2
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(
+            enabled = text.isNotBlank() && !publishing,
+            onClick = {
+                val t = text.trim()
+                publishing = true
+                errorNotice = null
+                publishedNotice = false
+                scope.launch {
+                    val b = JSONObject().put("content", t)
+                    App.userId?.let { b.put("user_id", it) }
+                    val (c, _) = api("POST", "/rest/v1/suggestions", b.toString())
+                    publishing = false
+                    if (c in 200..299) {
+                        text = ""
+                        publishedNotice = true
+                        android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
+                        load()
+                    } else {
+                        errorNotice = "تعذر النشر، حاول مرة أخرى"
+                    }
+                }
+            },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("suggestions_publish_button")
+        ) {
+            if (publishing) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("جارٍ النشر...", fontFamily = Cairo, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            } else {
+                Text("نشر الاقتراح", fontFamily = Cairo, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(visible = publishedNotice) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF10B981).copy(alpha = if (Pal.isDark) 0.16f else 0.12f))
+                    .border(1.dp, Color(0xFF10B981).copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .testTag("suggestions_published_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(18.dp))
+                Text("تم النشر بنجاح! شكراً لمشاركتك", color = Ink, fontFamily = Cairo, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            }
+        }
+        errorNotice?.let { err ->
+            Text(err, color = MaterialTheme.colorScheme.error, fontFamily = Tajawal, fontSize = 12.5.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        Spacer(Modifier.height(10.dp))
         val l = list
         if (l == null) ListSkeleton(5)
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 110.dp)) {
             items(l, key = { it.id }) { s ->
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF141A24)).padding(12.dp)) {
-                    Text(s.text, color = Color.White)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(surf)
+                        .border(0.85.dp, cardBorder, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(s.text, color = Ink, fontFamily = Tajawal, fontSize = 14.sp)
                     val (label, col) = when (s.status) {
-                        "resolved" -> "تم" to Color(0xFF2ECC71)
-                        "reviewed" -> "جاري العمل" to Color(0xFFF1C40F)
-                        else -> "لم تُستلم" to Color(0xFF9AA4B2)
+                        "resolved" -> "تم" to Color(0xFF10B981)
+                        "reviewed" -> "جاري العمل" to LampYellowInk
+                        else -> "لم تُستلم" to MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = col, fontSize = 12.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
+                        Text(
+                            label,
+                            color = col,
+                            fontSize = 11.5.sp,
+                            fontFamily = Cairo,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(col.copy(alpha = 0.14f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                        Spacer(Modifier.weight(1f))
                         if (Notifs.isAdmin) {
                             TextButton(onClick = { scope.launch { if (AdminApi.setSuggestion(s.id, "reviewed")) load() } }) { Text("جاري العمل", fontSize = 11.sp, fontFamily = Cairo) }
                             TextButton(onClick = { scope.launch { if (AdminApi.setSuggestion(s.id, "resolved")) load() } }) { Text("تم", fontSize = 11.sp, fontFamily = Cairo) }

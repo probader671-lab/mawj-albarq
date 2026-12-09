@@ -13,15 +13,16 @@ import androidx.compose.runtime.setValue
 object Media {
     private var appCtx: Context? = null
     private var sp: android.content.SharedPreferences? = null
-    /** Data saver switch (settings): always the small 480p version. */
+    /** Data saver 480p mode removed: always stream standard quality. */
     var dataSaver by mutableStateOf(false)
         private set
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
         sp = ctx.applicationContext.getSharedPreferences("media", Context.MODE_PRIVATE)
-        dataSaver = sp?.getBoolean("saver", false) ?: false
+        sp?.edit()?.remove("saver")?.apply()
+        dataSaver = false
     }
-    fun setSaver(b: Boolean) { dataSaver = b; sp?.edit()?.putBoolean("saver", b)?.apply() }
+    fun setSaver(b: Boolean) { dataSaver = false }
     private fun width(): Int = 480   // only used when the data saver is on
 
     private const val VID = "/video/upload/"
