@@ -1058,12 +1058,8 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                                     }
                                     Spacer(Modifier.width(6.dp))
                                     val canSend = cText.isNotBlank() && !sending
-                                    Text(
-                                        if (sending) "..." else "إرسال",
-                                        color = if (canSend) Color.White else grey,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = Cairo,
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(20.dp))
                                             .background(if (canSend) MaterialTheme.colorScheme.primary else Color(0x1EFFFFFF))
@@ -1079,9 +1075,12 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                                                     sending = false
                                                 }
                                             }
-                                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                                            .size(36.dp)
                                             .testTag("player_comment_send")
-                                    )
+                                    ) {
+                                        if (sending) Text("...", color = Color.White, fontSize = 13.sp, fontFamily = Cairo)
+                                        else Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.Send, "إرسال", tint = if (canSend) Color.White else grey, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
 
