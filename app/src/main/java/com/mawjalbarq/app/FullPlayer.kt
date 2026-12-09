@@ -225,7 +225,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         controlsVisible = true
         Watch.save(ctx, cur.id)
         tracker.switchTo(cur)
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(Media.playUrl(cur.url, cur.duration))))
+        player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(Media.playUrl(cur.url, cur.duration))).setMimeType(Media.mime(cur.url)).build())
         player.prepare()
         QuranBg.sync(ctx, player, cur.isQuran)
         player.setPlaybackSpeed(speed)
