@@ -25,4 +25,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() { super.onStart(); Fg.on = true }
     override fun onStop() { Fg.on = false; super.onStop() }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (VolumeHud.handleKeyEvent(this, event)) return true
+        return super.dispatchKeyEvent(event)
+    }
 }

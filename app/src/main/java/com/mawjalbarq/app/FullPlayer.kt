@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -189,11 +190,26 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
             }
         }
         player.addListener(listener)
+        VolumeHud.activePlayers++
         onDispose {
+            VolumeHud.activePlayers = (VolumeHud.activePlayers - 1).coerceAtLeast(0)
             player.removeListener(listener)
             QuranBg.release(ctx, player)
             player.clearVideoSurface()
             player.release()
+        }
+    }
+
+    LaunchedEffect(VolumeHud.unmutePulse) {
+        if (VolumeHud.unmutePulse > 0 && muted) {
+            muted = false
+            player.volume = 1f
+        }
+    }
+    LaunchedEffect(VolumeHud.toggleMutePulse) {
+        if (VolumeHud.toggleMutePulse > 0) {
+            muted = !muted
+            player.volume = if (muted) 0f else 1f
         }
     }
 
@@ -330,7 +346,24 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         val view = LocalView.current
-        val targetWin = (view.parent as? DialogWindowProvider)?.window ?: (ctx as? Activity)?.window
+        val dialogWin = (view.parent as? DialogWindowProvider)?.window
+        val targetWin = dialogWin ?: (ctx as? Activity)?.window
+        DisposableEffect(dialogWin) {
+            val orig = dialogWin?.callback
+            if (dialogWin != null && orig != null) {
+                dialogWin.callback = object : android.view.Window.Callback by orig {
+                    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                        if (VolumeHud.handleKeyEvent(ctx, event)) return true
+                        return orig.dispatchKeyEvent(event)
+                    }
+                }
+            }
+            onDispose {
+                if (dialogWin != null && orig != null) {
+                    dialogWin.callback = orig
+                }
+            }
+        }
         LaunchedEffect(fs) {
             (ctx as? Activity)?.requestedOrientation =
                 if (fs) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -363,6 +396,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
             Box(
                 boxModifier
                     .background(Color.Black)
+                    .rightEdgeVolumeDrag(ctx, enabled = fs && !locked)
                     .pointerInput(cur.id, locked, durationMs) {
                         detectTapGestures(
                             onTap = { controlsVisible = !controlsVisible },
@@ -605,7 +639,11 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                                 Spacer(Modifier.weight(1f))
                             }
                             IconButton(
-                                onClick = { muted = !muted; player.volume = if (muted) 0f else 1f },
+                                onClick = {
+                                    muted = !muted
+                                    player.volume = if (muted) 0f else 1f
+                                    VolumeHud.showMuteState(ctx, muted)
+                                },
                                 modifier = Modifier.minimumInteractiveComponentSize().testTag("player_mute_button")
                             ) {
                                 Icon(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, "الصوت", tint = white)
@@ -806,6 +844,19 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                         }
                     }
                 }
+
+                SideVolumeIndicator(
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.CenterRight)
+                        .then(if (fs) Modifier.safeDrawingPadding() else Modifier)
+                        .absolutePadding(right = 12.dp),
+                    compact = !fs,
+                    onToggleMuteClick = {
+                        muted = !muted
+                        player.volume = if (muted) 0f else 1f
+                        VolumeHud.showMuteState(ctx, muted)
+                    }
+                )
             }
         }
 

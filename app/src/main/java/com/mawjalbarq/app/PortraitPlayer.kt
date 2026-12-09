@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -16,10 +17,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,6 +53,7 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     // Load failure: auto-retry once, then show an error with a manual retry instead of a black screen
     var failed by remember { mutableStateOf(false) }
     var retriedOnce by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(false) }
     val player = remember {
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx))).build().apply {
             repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true; Media.withMp4Fallback(this)
@@ -83,9 +87,31 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
             }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.clearVideoSurface(); player.release() }
+        VolumeHud.activePlayers++
+        onDispose {
+            VolumeHud.activePlayers = (VolumeHud.activePlayers - 1).coerceAtLeast(0)
+            player.removeListener(l); player.clearVideoSurface(); player.release()
+        }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures(onTap = { player.playWhenReady = !player.playWhenReady }) }) {
+    LaunchedEffect(VolumeHud.unmutePulse) {
+        if (VolumeHud.unmutePulse > 0 && muted) {
+            muted = false
+            player.volume = 1f
+        }
+    }
+    LaunchedEffect(VolumeHud.toggleMutePulse) {
+        if (VolumeHud.toggleMutePulse > 0) {
+            muted = !muted
+            player.volume = if (muted) 0f else 1f
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .rightEdgeVolumeDrag(ctx, enabled = true)
+            .pointerInput(Unit) { detectTapGestures(onTap = { player.playWhenReady = !player.playWhenReady }) }
+    ) {
         AndroidView(
             factory = { c ->
                 (LayoutInflater.from(c).inflate(R.layout.player_texture_view, null, false) as PlayerView).apply {
@@ -115,5 +141,15 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
         IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
             Icon(Icons.Filled.Close, "إغلاق", tint = Color.White)
         }
+        SideVolumeIndicator(
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .absolutePadding(right = 12.dp),
+            onToggleMuteClick = {
+                muted = !muted
+                player.volume = if (muted) 0f else 1f
+                VolumeHud.showMuteState(ctx, muted)
+            }
+        )
     }
 }

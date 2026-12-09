@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -187,6 +188,26 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     var hidden by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
     var fillZoom by remember { mutableStateOf(true) }
+
+    val clipsStageActive = Feed.activeVideo == null
+    DisposableEffect(clipsStageActive) {
+        if (clipsStageActive) {
+            VolumeHud.activePlayers++
+            onDispose { VolumeHud.activePlayers = (VolumeHud.activePlayers - 1).coerceAtLeast(0) }
+        } else onDispose {}
+    }
+    LaunchedEffect(VolumeHud.unmutePulse) {
+        if (VolumeHud.unmutePulse > 0 && muted && Feed.activeVideo == null) {
+            muted = false
+            player.volume = 1f
+        }
+    }
+    LaunchedEffect(VolumeHud.toggleMutePulse) {
+        if (VolumeHud.toggleMutePulse > 0 && Feed.activeVideo == null) {
+            muted = !muted
+            player.volume = if (muted) 0f else 1f
+        }
+    }
 
     fun cycleStyle() {
         val next = uiStyle.next()
@@ -521,7 +542,11 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     },
                                     onToggleZoom = { fillZoom = !fillZoom },
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
-                                    onToggleMute = { muted = !muted; player.volume = if (muted) 0f else 1f },
+                                    onToggleMute = {
+                                        muted = !muted
+                                        player.volume = if (muted) 0f else 1f
+                                        VolumeHud.showMuteState(ctx, muted)
+                                    },
                                     onToggleSave = doSave,
                                     onReport = { reportFor = v },
                                     onSuggestions = onSuggestions
@@ -724,7 +749,11 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     onPlayPause = { player.playWhenReady = !player.playWhenReady },
                                     onSeek = { target -> player.seekTo(target); posMs = target },
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
-                                    onToggleMute = { muted = !muted; player.volume = if (muted) 0f else 1f },
+                                    onToggleMute = {
+                                        muted = !muted
+                                        player.volume = if (muted) 0f else 1f
+                                        VolumeHud.showMuteState(ctx, muted)
+                                    },
                                     onToggleZoom = { fillZoom = !fillZoom }
                                 )
                             }
@@ -860,7 +889,11 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     },
                                     onToggleZoom = { fillZoom = !fillZoom },
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
-                                    onToggleMute = { muted = !muted; player.volume = if (muted) 0f else 1f },
+                                    onToggleMute = {
+                                        muted = !muted
+                                        player.volume = if (muted) 0f else 1f
+                                        VolumeHud.showMuteState(ctx, muted)
+                                    },
                                     onToggleSave = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         saveRev = saved; saveTick++
@@ -909,6 +942,19 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                         )
                     }
                 }
+            }
+
+            if (Feed.activeVideo == null) {
+                SideVolumeIndicator(
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.CenterRight)
+                        .absolutePadding(right = 12.dp),
+                    onToggleMuteClick = {
+                        muted = !muted
+                        player.volume = if (muted) 0f else 1f
+                        VolumeHud.showMuteState(ctx, muted)
+                    }
+                )
             }
         }
     }
