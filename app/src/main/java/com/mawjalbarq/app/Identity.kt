@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 /** Unique immutable public IDs (server-generated, shown instead of an @handle). */
@@ -138,6 +139,38 @@ fun SettingsSheet(prefs: ThemePrefs, onClose: () -> Unit) {
                     checked = NavPrefs.swapHomeClips,
                     onCheckedChange = { NavPrefs.setSwap(it) },
                     modifier = Modifier.testTag("settings_swap_tabs_switch")
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            val vctx = androidx.compose.ui.platform.LocalContext.current
+            val vscope = rememberCoroutineScope()
+            var askVcdn by remember { mutableStateOf(false) }
+            fun switchVcdn(b: Boolean) {
+                VcdnMode.set(b)
+                vscope.launch {
+                    VideoMetadataCache.clear(vctx.applicationContext)
+                    Feed.videos.clear()
+                    Feed.load()
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("وضع التجربة (vcdn)", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
+                    Text(if (VcdnMode.on) "مفعّل: يظهر ويُنشر فقط محتوى هذا الوضع" else "مغلق: التطبيق يعمل بشكل عادي", color = Color(0xFF8A8F9C), fontSize = 12.sp, fontFamily = Tajawal)
+                }
+                androidx.compose.material3.Switch(
+                    checked = VcdnMode.on,
+                    onCheckedChange = { if (it) askVcdn = true else switchVcdn(false) },
+                    modifier = Modifier.testTag("settings_vcdn_switch")
+                )
+            }
+            if (askVcdn) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askVcdn = false },
+                    title = { Text("تنبيه: وضع التجربة", fontFamily = Cairo, fontWeight = FontWeight.Bold) },
+                    text = { Text("في هذا الوضع يعمل التطبيق على خوادم غير رسمية. قد تُحذف الفيديوهات في أي وقت ولا يوجد أي ضمان لبقائها. سيظهر لك فقط محتوى وضع التجربة، وما تنشره فيه يبقى فيه. يمكنك الخروج من الوضع في أي وقت من الإعدادات.", fontFamily = Tajawal) },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { askVcdn = false; switchVcdn(true) }) { Text("أفهم، ادخل", fontFamily = Cairo, fontWeight = FontWeight.Bold) } },
+                    dismissButton = { androidx.compose.material3.TextButton(onClick = { askVcdn = false }) { Text("إلغاء", fontFamily = Cairo) } }
                 )
             }
             Spacer(Modifier.height(14.dp))
