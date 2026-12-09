@@ -385,6 +385,14 @@ object UploadJobs {
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
             r = uploadCloudinary(out) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
+            if (r == null) {
+                // Cloudinary is down, over its limit or out of transfer: publish through archive.org instead
+                pct = 0
+                status = "جارٍ الرفع عبر مصدر بديل... 0%"
+                val om2 = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
+                iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ الرفع عبر مصدر بديل... $pct%" }
+                if (iaId != null) r = JSONObject().put("width", om2.w).put("height", om2.h).put("duration", om2.durMs / 1000.0).put("bytes", out.length())
+            }
         }
         val iaThumb = if (iaId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
