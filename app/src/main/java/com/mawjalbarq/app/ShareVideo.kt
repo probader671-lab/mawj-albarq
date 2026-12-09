@@ -209,18 +209,25 @@ object ShareVideo {
 @Composable
 fun ShareProgressHost() {
     val s = ShareVideo.status ?: return
-    Dialog(onDismissRequest = { }) {
+    // A small card at the bottom instead of a blocking dialog, so videos keep playing and can be browsed while the export runs.
+    androidx.compose.ui.window.Popup(
+        alignment = Alignment.BottomCenter,
+        offset = androidx.compose.ui.unit.IntOffset(0, -(180 * androidx.compose.ui.platform.LocalDensity.current.density).toInt()),
+        properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false)
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp).background(MaterialTheme.colorScheme.surface, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.padding(horizontal = 20.dp).fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Color(0xF2141A24), androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s, color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
+                TextButton(onClick = { ShareVideo.cancel() }) { Text("إلغاء", fontFamily = Cairo) }
+            }
+            Spacer(Modifier.height(6.dp))
             val pr = ShareVideo.progress
             if (pr != null) LinearProgressIndicator(progress = { pr }, modifier = Modifier.fillMaxWidth())
-            else CircularProgressIndicator()
-            Spacer(Modifier.height(14.dp))
-            Text(s, color = androidx.compose.ui.graphics.Color.White, fontSize = 15.sp, fontFamily = Cairo)
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = { ShareVideo.cancel() }) { Text("إلغاء") }
+            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
     }
 }
