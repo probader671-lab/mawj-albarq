@@ -203,6 +203,7 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
                 if (settings) SettingsSheet(prefs) { settings = false }
             }
         }
+        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 6.dp)) { VersionLine() }
     }
 }
 
