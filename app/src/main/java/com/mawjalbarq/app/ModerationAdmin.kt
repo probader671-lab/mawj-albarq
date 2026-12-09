@@ -112,3 +112,108 @@ fun ModerationQueueScreen(onBack: () -> Unit) {
         }
     }
 }
+
+data class ReportItem(
+    val id: String, val type: String, val targetId: String, val reason: String,
+    val details: String, val at: String, val title: String
+)
+
+/** Admin-only inbox of user reports. Server side: the reports table is readable and editable by admins only (RLS is_admin()). */
+object ReportsAdmin {
+    suspend fun load(): List<ReportItem>? {
+        val (c, t) = api("GET", "/rest/v1/reports?status=eq.open&select=id,target_type,target_id,reason,details,created_at&order=created_at.desc&limit=100")
+        if (c != 200) return null
+        return try {
+            val a = JSONArray(t)
+            val raw = (0 until a.length()).map { a.getJSONObject(it) }
+            val vids = raw.filter { it.optString("target_type") == "video" }.map { it.optString("target_id") }.distinct()
+                .filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }
+            val titles = HashMap<String, String>()
+            if (vids.isNotEmpty()) {
+                val (vc, vt) = api("GET", "/rest/v1/videos?id=in.(${vids.joinToString(",")})&select=id,title")
+                if (vc == 200) try { val va = JSONArray(vt); for (i in 0 until va.length()) { val o = va.getJSONObject(i); titles[o.getString("id")] = o.optString("title") } } catch (_: Exception) {}
+            }
+            raw.map {
+                ReportItem(it.getString("id"), it.optString("target_type"), it.optString("target_id"), it.optString("reason"),
+                    if (it.isNull("details")) "" else it.optString("details"), it.optString("created_at").take(16).replace('T', ' '),
+                    titles[it.optString("target_id")].orEmpty())
+            }
+        } catch (_: Exception) { null }
+    }
+
+    suspend fun setStatus(id: String, status: String): Boolean {
+        val (c, _) = api("PATCH", "/rest/v1/reports?id=eq.$id", JSONObject().put("status", status).toString())
+        return c in 200..299
+    }
+}
+
+private fun typeAr(t: String) = when (t) { "video" -> "فيديو"; "comment" -> "تعليق"; "post" -> "منشور"; "user" -> "حساب"; else -> t }
+
+@Composable
+fun ReportsInboxScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<ReportItem>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<ReportItem?>(null) }
+    suspend fun reload() { items = null; failed = false; val r = ReportsAdmin.load(); if (r == null) failed = true else items = r }
+    LaunchedEffect(Unit) { reload() }
+    if (!Notifs.isAdmin) { LaunchedEffect(Unit) { onBack() }; return }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("البلاغات", color = Ink, fontSize = 22.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
+            TextButton(onClick = onBack) { Text("رجوع", fontFamily = Cairo) }
+        }
+        val l = items
+        when {
+            failed -> Text("تعذر التحميل (تأكد أن حسابك أدمن)", color = Color.Gray, fontFamily = Cairo)
+            l == null -> ListSkeleton(4)
+            l.isEmpty() -> Text("لا توجد بلاغات مفتوحة", color = Color.Gray, fontFamily = Cairo)
+            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
+                items(l, key = { it.id }) { r ->
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(typeAr(r.type), color = MaterialTheme.colorScheme.primary, fontFamily = Cairo, fontSize = 13.sp)
+                            Spacer(Modifier.weight(1f))
+                            Text(r.at, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        }
+                        if (r.title.isNotBlank()) Text(r.title, color = Ink, fontFamily = Cairo, fontSize = 15.sp, maxLines = 2)
+                        Text("السبب: " + r.reason, color = MaterialTheme.colorScheme.secondary, fontFamily = Cairo, fontSize = 13.sp)
+                        if (r.details.isNotBlank()) Text(r.details, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (r.type == "video" || r.type == "comment") Button(
+                                enabled = !busy,
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E)),
+                                onClick = { confirm = r },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) }
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = { busy = true; scope.launch { ReportsAdmin.setStatus(r.id, "dismissed"); busy = false; reload() } },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("تجاهل", fontFamily = Cairo) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    confirm?.let { r ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) },
+            text = { Text(if (r.type == "video") "إخفاء هذا الفيديو من التطبيق؟" else "حذف هذا التعليق؟", fontFamily = Cairo) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null; busy = true
+                    scope.launch {
+                        val ok = if (r.type == "video") AdminApi.removeVideo(r.targetId, "report") else AdminApi.deleteComment(r.targetId)
+                        if (ok) ReportsAdmin.setStatus(r.id, "resolved")
+                        busy = false; reload()
+                    }
+                }) { Text("تأكيد", fontFamily = Cairo) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("إلغاء", fontFamily = Cairo) } }
+        )
+    }
+}
