@@ -470,6 +470,8 @@ object UploadJobs {
             .put("captions", org.json.JSONArray().also { arr -> for (cp in ai.caps) arr.put(JSONObject().put("s", cp.startMs / 1000.0).put("e", cp.endMs / 1000.0).put("t", cp.text)) })
             .put("is_quran", mod.quranLikely || ((Reco.looksQuranic(title + " " + desc) || labels.contains("quran")) && mod.musicMax < cfg.quranMaxMusic && mod.faces == 0))
         val (c, rt) = api("POST", "/rest/v1/videos", body.toString(), prefer = "return=representation")
+        // Publish refused: do not leave an unused copy on vcdn
+        if (c !in 200..299 && vcdnId != null) api("POST", "/functions/v1/vcdn-upload?a=delete", JSONObject().put("videoId", vcdnId).toString())
         status = ""
         if (c in 200..299) {
             if (verdict == Verdict.REVIEW) {
