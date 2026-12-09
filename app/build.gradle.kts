@@ -10,7 +10,7 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = System.getenv("BUILD_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "1.0." + (System.getenv("BUILD_VERSION_CODE") ?: "0")
+        versionName = "v" + (System.getenv("BUILD_VERSION_CODE") ?: "0")
     }
     signingConfigs { create("fixed") {
         storeFile = rootProject.file("release.keystore"); storePassword = "mawjalbarq2026"
