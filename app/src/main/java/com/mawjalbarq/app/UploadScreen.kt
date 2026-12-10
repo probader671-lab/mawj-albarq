@@ -194,9 +194,9 @@ suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): Str
                     client.newCall(b.build()).execute().use { r ->
                         val raw = r.body?.string().orEmpty()
                         if (r.code in 200..299) return JSONObject(raw.ifBlank { "{}" })
-                        if (r.code == 404) { lastVcdnErr = "خدمة vcdn-upload غير مفعّلة على الخادم"; return null }
+                        if (r.code == 404) { lastVcdnErr = "تعذر إتمام الرفع، حاول لاحقاً"; return null }
                         if (r.code == 503 || raw.contains("not_configured")) {
-                            lastVcdnErr = if (vcdnKey.isEmpty()) "أضف VCDN_API_KEY في لوحة الأسرار أو على الخادم لتشغيل نظام التجربة" else "مفتاح نظام التجربة غير مفعّل على الخادم"
+                            lastVcdnErr = "تعذر إتمام الرفع، حاول لاحقاً"
                             return null
                         }
                         if (r.code == 401 || r.code == 403) { lastVcdnErr = "تعذر التحقق من صلاحية نظام التجربة"; return null }
@@ -496,7 +496,7 @@ object UploadJobs {
         var vcdnId: String? = null
         if (VcdnMode.on) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "في وضع التجربة أقل مدة للفيديو 6 ثواني (الفيديوهات القصيرة جداً لا تعمل على vcdn)", false); return }
+            if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "المقطع قصير جداً، اختر مقطعاً أطول", false); return }
             if (out.length() > 700L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "حجم الفيديو أكبر من المسموح"); return }
             vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
@@ -965,7 +965,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
         if (askArchive) AlertDialog(
             onDismissRequest = { askArchive = false },
             title = { Text("فيديو كبير", fontFamily = Cairo) },
-            text = { Text("الفيديوهات الأطول من 20 دقيقة أو الأكبر من 500 ميجا بتتنشر علنًا على موقع archive.org، ومش سهل تخليها خاصة أو تمسحها بعد كده. متأكد إنك عايز تكمل؟", fontFamily = Tajawal) },
+            text = { Text("الفيديوهات الأطول من 20 دقيقة أو الأكبر من 500 ميجا بتتنشر علنًا على موقع خارجي، ومش سهل تخليها خاصة أو تمسحها بعد كده. متأكد إنك عايز تكمل؟", fontFamily = Tajawal) },
             confirmButton = { TextButton(onClick = { askArchive = false; archiveOk = true }) { Text("متابعة", fontFamily = Cairo) } },
             dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء", fontFamily = Cairo) } }
         )
