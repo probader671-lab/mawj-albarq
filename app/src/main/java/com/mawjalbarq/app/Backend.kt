@@ -718,6 +718,11 @@ object AdminApi {
         return c == 200 && try { JSONObject(t).optBoolean("success", false) } catch (_: Exception) { false }
     }
     suspend fun banUser(id: String, reason: String, days: Int = 0) = rpc("admin_ban_user_devices", JSONObject().put("p_target", id).put("p_reason", reason).put("p_days", days))
+    suspend fun setReportVideoVisibility(id: String, hide: Boolean, reason: String, days: Int = 0) =
+        rpc("admin_set_report_video_visibility", JSONObject().put("p_video_id", id).put("p_action", if (hide) "hide" else "restore")
+            .put("p_reason", reason).put("p_days", days)).also { ok ->
+            if (ok && hide) Feed.videos.removeAll { it.id == id }
+        }
     suspend fun removeVideo(id: String, reason: String) = rpc("admin_remove_video", JSONObject().put("p_video_id", id).put("p_reason", reason)).also {
         if (it) { Feed.videos.removeAll { v -> v.id == id } }
     }
