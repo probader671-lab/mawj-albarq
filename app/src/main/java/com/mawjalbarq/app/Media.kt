@@ -21,7 +21,7 @@ object VcdnMode {
     }
     fun set(b: Boolean) { on = b; sp?.edit()?.putBoolean("vcdn_test", b)?.apply() }
     /** Query filter: vcdn videos only in test mode, never in normal mode. vcdn cannot play clips under ~5 s, so those are not listed. */
-    fun filter(): String = if (on) "&storage_type=eq.vcdn&duration=gte.6" else "&storage_type=neq.vcdn"
+    fun filter(): String = if (on) "&storage_type=eq.vcdn&duration=gte.6" else "&or=(storage_type.is.null,storage_type.neq.vcdn)"
 }
 
 /** Delivery URLs for Cloudinary media. Non-Cloudinary URLs pass through unchanged. */
@@ -41,6 +41,14 @@ object Media {
     fun isVcdn(u: String) = u.startsWith("https://embed.vcdn.me/")
     /** vcdn play address answers with an HLS playlist but has no .m3u8 ending, so say so. */
     fun mime(u: String): String? = if (isVcdn(u)) MimeTypes.APPLICATION_M3U8 else null
+    fun buildItem(v: Video, uriOverride: String? = null): MediaItem {
+        val raw = uriOverride ?: playUrl(v.url, v.duration)
+        return MediaItem.Builder()
+            .setMediaId(v.id)
+            .setUri(android.net.Uri.parse(raw))
+            .apply { mime(raw)?.let { setMimeType(it) } }
+            .build()
+    }
     private fun width(): Int = 480   // only used when the data saver is on
 
     private const val VID = "/video/upload/"

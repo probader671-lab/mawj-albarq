@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.mawjalbarq.app
 
 import android.content.Context
@@ -14,6 +16,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -22,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -106,29 +110,55 @@ object MediaCache {
         StandaloneDatabaseProvider(ctx.applicationContext)
     ).also { cache = it }
 
+    @Volatile
+    private var activePlaybackUrl: String? = null
+    @Volatile
+    private var activePlaybackReady: Boolean = true
+
+    fun setActivePlayback(url: String?, ready: Boolean) {
+        activePlaybackUrl = url
+        activePlaybackReady = ready
+    }
+
+    private fun upstreamHttpFactory(): DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
+        .setUserAgent("MawjAlbarq/1.0 (Linux; Android)")
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(25_000)
+
     fun cacheFactory(ctx: Context): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache(ctx))
-        .setUpstreamDataSourceFactory(DefaultDataSource.Factory(ctx.applicationContext))
+        .setUpstreamDataSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, upstreamHttpFactory()))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    /** Normal media goes through the disk cache; vcdn.me playlists carry short-lived tokens, so they bypass it. */
+    /** Normal media goes through the disk cache; vcdn.me playlists & test mode bypass it so short-lived tokens never stale. */
     fun factory(ctx: Context): DataSource.Factory {
         val cached = cacheFactory(ctx)
-        val plain = DefaultDataSource.Factory(ctx.applicationContext)
+        val plain = DefaultDataSource.Factory(ctx.applicationContext, upstreamHttpFactory())
         return DataSource.Factory { RoutingDataSource(cached.createDataSource(), plain.createDataSource()) }
     }
 
     private class RoutingDataSource(private val cached: DataSource, private val plain: DataSource) : DataSource {
         private var cur: DataSource = cached
+        private var opened = false
         override fun addTransferListener(l: androidx.media3.datasource.TransferListener) { cached.addTransferListener(l); plain.addTransferListener(l) }
         override fun open(dataSpec: DataSpec): Long {
-            cur = if (dataSpec.uri.host?.endsWith("vcdn.me") == true) plain else cached
+            val uriStr = dataSpec.uri.toString()
+            val host = dataSpec.uri.host?.lowercase().orEmpty()
+            val bypass = VcdnMode.on || host.endsWith("vcdn.me") || uriStr.contains("vcdn.me", ignoreCase = true)
+            cur = if (bypass) plain else cached
+            opened = true
             return cur.open(dataSpec)
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int = cur.read(buffer, offset, length)
         override fun getUri(): Uri? = cur.uri
         override fun getResponseHeaders(): Map<String, List<String>> = cur.responseHeaders
-        override fun close() { cur.close() }
+        override fun close() {
+            if (opened) {
+                opened = false
+                cur.close()
+            }
+        }
     }
 
     /** Fire-and-forget background pre-fetch that avoids restarting if the same queue is already running. */
@@ -182,6 +212,14 @@ object MediaCache {
 
         val dataSourceFactory = cacheFactory(appCtx)
         val diskCache = cache(appCtx)
+
+        // Yield briefly while the active player is still fetching its initial frames so prefetch doesn't starve it
+        var yieldMs = 0L
+        while (!activePlaybackReady && yieldMs < 4000L) {
+            coroutineContext.ensureActive()
+            delay(200)
+            yieldMs += 200
+        }
 
         // Pass 1: Lightweight fast-start on +1..+3 (resumes from partial bytes if present)
         for (v in upcoming.take(FAST_START_COUNT)) {
@@ -274,7 +312,7 @@ object MediaCache {
         hlsSegmentsToWarm: Int
     ) {
         val resolvedUrl = Media.playUrl(video.url, video.duration)
-        if (!resolvedUrl.startsWith("http")) return
+        if (!resolvedUrl.startsWith("http") || resolvedUrl == activePlaybackUrl) return
 
         val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true)
         if (isAlreadyWarmed(diskCache, video.id, resolvedUrl, isHls, mp4TargetBytes)) {

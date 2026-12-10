@@ -54,10 +54,12 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
     var retriedOnce by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
+    var mp4Tried by remember { mutableStateOf(false) }
     val player = remember {
+        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), false)
         ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx))).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true; Media.withMp4Fallback(this)
-            setMediaItem(MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).setMimeType(Media.mime(v.url)).build()); prepare()
+            repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true
+            setMediaItem(Media.buildItem(v)); prepare()
         }
     }
     // Leaving the app pauses the video so it does not keep playing in the background; coming back resumes it
@@ -79,16 +81,34 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
-            override fun onRenderedFirstFrame() { firstFrame = true; failed = false }
+            override fun onRenderedFirstFrame() {
+                firstFrame = true; failed = false; buffering = false
+                MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), true)
+            }
             override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING }
             override fun onPlayerError(error: PlaybackException) {
-                if (!retriedOnce) { retriedOnce = true; player.prepare() }
-                else { failed = true; buffering = false }
+                val uri = player.currentMediaItem?.localConfiguration?.uri?.toString()
+                val fallback = uri?.let { Media.mp4Url(it) }
+                if (fallback != null && fallback != uri && !mp4Tried) {
+                    mp4Tried = true
+                    player.setMediaItem(Media.buildItem(v, fallback), true)
+                    player.prepare()
+                    player.playWhenReady = true
+                } else if (!retriedOnce) {
+                    retriedOnce = true
+                    player.setMediaItem(Media.buildItem(v), true)
+                    player.prepare()
+                    player.playWhenReady = true
+                } else {
+                    failed = true; buffering = false
+                    MediaCache.setActivePlayback(null, true)
+                }
             }
         }
         player.addListener(l)
         VolumeHud.activePlayers++
         onDispose {
+            MediaCache.setActivePlayback(null, true)
             VolumeHud.activePlayers = (VolumeHud.activePlayers - 1).coerceAtLeast(0)
             player.removeListener(l); player.clearVideoSurface(); player.release()
         }
@@ -140,8 +160,12 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
                     androidx.compose.material3.TextButton(onClick = {
                         failed = false
                         retriedOnce = false
+                        mp4Tried = false
                         buffering = true
+                        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), false)
+                        player.setMediaItem(Media.buildItem(v), true)
                         player.prepare()
+                        player.playWhenReady = true
                     }) { androidx.compose.material3.Text("إعادة المحاولة", color = Color.White) }
                 }
             }

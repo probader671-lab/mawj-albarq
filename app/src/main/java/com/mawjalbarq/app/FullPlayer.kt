@@ -143,7 +143,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
     val player = remember {
         ExoPlayer.Builder(ctx)
             .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
-            .build().also { Media.withMp4Fallback(it) }
+            .build()
     }
 
     // Leaving the app (home button, screen off) pauses the video so it does not keep playing in the background.
@@ -166,6 +166,9 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    var retriedId by remember { mutableStateOf<String?>(null) }
+    var mp4TriedId by remember { mutableStateOf<String?>(null) }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -177,11 +180,32 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                 if (state == Player.STATE_READY) {
                     hasError = false
                     durationMs = player.duration.coerceAtLeast(0L)
+                    MediaCache.setActivePlayback(Media.playUrl(cur.url, cur.duration), true)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
-                hasError = true
-                isBuffering = false
+                val curMi = player.currentMediaItem
+                val uri = curMi?.localConfiguration?.uri?.toString()
+                val fallback = uri?.let { Media.mp4Url(it) }
+                if (fallback != null && fallback != uri && mp4TriedId != cur.id) {
+                    mp4TriedId = cur.id
+                    hasError = false
+                    isBuffering = true
+                    player.setMediaItem(Media.buildItem(cur, fallback), true)
+                    player.prepare()
+                    player.playWhenReady = true
+                } else if (retriedId != cur.id) {
+                    retriedId = cur.id
+                    hasError = false
+                    isBuffering = true
+                    player.setMediaItem(Media.buildItem(cur), true)
+                    player.prepare()
+                    player.playWhenReady = true
+                } else {
+                    hasError = true
+                    isBuffering = false
+                    MediaCache.setActivePlayback(null, true)
+                }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -192,6 +216,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         player.addListener(listener)
         VolumeHud.activePlayers++
         onDispose {
+            MediaCache.setActivePlayback(null, true)
             VolumeHud.activePlayers = (VolumeHud.activePlayers - 1).coerceAtLeast(0)
             player.removeListener(listener)
             QuranBg.release(ctx, player)
@@ -217,6 +242,8 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         hasError = false
         isEnded = false
         isBuffering = true
+        retriedId = null
+        mp4TriedId = null
         autoPlayCancelled = false
         detectedRatio = 0f
         currentMs = 0L
@@ -225,7 +252,8 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         controlsVisible = true
         Watch.save(ctx, cur.id)
         tracker.switchTo(cur)
-        player.setMediaItem(MediaItem.Builder().setUri(Uri.parse(Media.playUrl(cur.url, cur.duration))).setMimeType(Media.mime(cur.url)).build())
+        MediaCache.setActivePlayback(Media.playUrl(cur.url, cur.duration), false)
+        player.setMediaItem(Media.buildItem(cur))
         player.prepare()
         QuranBg.sync(ctx, player, cur.isQuran)
         player.setPlaybackSpeed(speed)
@@ -516,7 +544,15 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                     ) {
                         Text("تعذر تشغيل الفيديو", color = white, fontSize = 14.sp, fontFamily = Cairo)
                         Button(
-                            onClick = { hasError = false; player.prepare(); player.playWhenReady = true },
+                            onClick = {
+                                hasError = false
+                                isBuffering = true
+                                retriedId = null
+                                mp4TriedId = null
+                                player.setMediaItem(Media.buildItem(cur), true)
+                                player.prepare()
+                                player.playWhenReady = true
+                            },
                             shape = RoundedCornerShape(50),
                             modifier = Modifier.testTag("player_retry_button")
                         ) {

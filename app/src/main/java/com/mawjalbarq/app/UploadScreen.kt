@@ -147,22 +147,37 @@ suspend fun uploadArchive(f: File, title: String, onProgress: (Float) -> Unit): 
     } catch (e: Exception) { null }
 }
 
-/** Test mode: upload to vcdn.me through the vcdn-upload Edge Function (it holds the key). Returns the video id, or null. */
+private var lastVcdnErr: String? = null
+
+/** Test mode: upload to vcdn.me through the vcdn-upload Edge Function. Forwards BuildConfig.VCDN_API_KEY when set in Secrets. Returns the video id, or null. */
 suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): String? = withContext(Dispatchers.IO) {
+    lastVcdnErr = null
     try {
         val total = f.length()
-        if (total <= 0 || total > 100L * 1024 * 1024) return@withContext null
+        if (total <= 0 || total > 100L * 1024 * 1024) {
+            lastVcdnErr = "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"
+            return@withContext null
+        }
+        val vcdnKey = BuildConfig.VCDN_API_KEY.trim()
         val client = http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
         fun call(action: String, body: okhttp3.RequestBody, uploadId: String? = null): JSONObject? {
             val b = Request.Builder().url(Cfg.URL + "/functions/v1/vcdn-upload?a=" + action).post(body)
                 .header("apikey", Cfg.ANON).header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
+            if (vcdnKey.isNotEmpty()) b.header("x-vcdn-key", vcdnKey)
             if (uploadId != null) b.header("x-upload-id", uploadId)
             repeat(3) { n ->
                 try {
                     client.newCall(b.build()).execute().use { r ->
-                        if (r.code in 200..299) return JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
-                        if (r.code in 400..499 && r.code != 408 && r.code != 429) return null
-                        if (r.code == 429) return null
+                        val raw = r.body?.string().orEmpty()
+                        if (r.code in 200..299) return JSONObject(raw.ifBlank { "{}" })
+                        if (r.code == 404) { lastVcdnErr = "خدمة vcdn-upload غير مفعّلة على الخادم"; return null }
+                        if (r.code == 503 || raw.contains("not_configured")) {
+                            lastVcdnErr = if (vcdnKey.isEmpty()) "أضف VCDN_API_KEY في لوحة الأسرار أو على الخادم لتشغيل نظام التجربة" else "مفتاح نظام التجربة غير مفعّل على الخادم"
+                            return null
+                        }
+                        if (r.code == 401 || r.code == 403) { lastVcdnErr = "تعذر التحقق من صلاحية نظام التجربة"; return null }
+                        if (r.code == 429) { lastVcdnErr = "تم تجاوز حد الرفع المؤقت، حاول بعد قليل"; return null }
+                        if (r.code in 400..499 && r.code != 408) return null
                     }
                 } catch (_: java.io.IOException) {}
                 if (n < 2) Thread.sleep(2000)
@@ -448,7 +463,7 @@ object UploadJobs {
         val iaThumb = if (iaId != null || vcdnId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
         if (!keepForDeep) out.delete()
-        if (r == null) { status = ""; fail(ctx, "فشل الرفع، تحقق من الاتصال"); return }
+        if (r == null) { status = ""; fail(ctx, lastVcdnErr ?: "فشل الرفع، تحقق من الاتصال"); return }
         stage = UploadStage.PUBLISHING
         pct = -1
         status = "جارٍ نشر المقطع وإضافته للقائمة..."
@@ -472,7 +487,21 @@ object UploadJobs {
             .put("is_quran", mod.quranLikely || ((Reco.looksQuranic(title + " " + desc) || labels.contains("quran")) && mod.musicMax < cfg.quranMaxMusic && mod.faces == 0))
         val (c, rt) = api("POST", "/rest/v1/videos", body.toString(), prefer = "return=representation")
         // Publish refused: do not leave an unused copy on vcdn
-        if (c !in 200..299 && vcdnId != null) api("POST", "/functions/v1/vcdn-upload?a=delete", JSONObject().put("videoId", vcdnId).toString())
+        if (c !in 200..299 && vcdnId != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val vcdnKey = BuildConfig.VCDN_API_KEY.trim()
+                    val delReq = Request.Builder()
+                        .url(Cfg.URL + "/functions/v1/vcdn-upload?a=delete")
+                        .header("apikey", Cfg.ANON)
+                        .header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
+                        .apply { if (vcdnKey.isNotEmpty()) header("x-vcdn-key", vcdnKey) }
+                        .post(JSONObject().put("videoId", vcdnId).toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+                    http.newCall(delReq).execute().close()
+                }
+            }
+        }
         status = ""
         if (c in 200..299) {
             if (verdict == Verdict.REVIEW) {

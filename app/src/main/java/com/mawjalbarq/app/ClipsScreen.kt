@@ -83,6 +83,7 @@ private class ClipSlotState(val player: ExoPlayer) {
     var isPlaying by mutableStateOf(false)
     var loadErr by mutableStateOf(false)
     var retriedId by mutableStateOf<String?>(null)
+    var retryGen by mutableIntStateOf(0)
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -111,9 +112,17 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         return
     }
 
-    // Entering from a Home tap: Feed.jumpTo already holds the tapped index. Start the pager there directly
-    // so the playlist builds around the tapped clip instead of page 0 + jump (double load, black flicker).
-    val startPage = remember { Feed.jumpTo?.coerceIn(0, (Feed.videos.size - 1).coerceAtLeast(0)) ?: 0 }
+    // Entering from a Home tap: Feed.jumpTo holds an index into Feed.videos. Map it into Feed.clips
+    // so the pager lands directly on the tapped clip without an out-of-range page or double load.
+    val startPage = remember {
+        val j = Feed.jumpTo
+        val tv = if (j != null) Feed.videos.getOrNull(j) else null
+        val mapped = if (tv != null) videos.indexOfFirst { it.id == tv.id } else -1
+        if (mapped >= 0) {
+            Feed.jumpTo = null
+            mapped
+        } else 0
+    }
     val pager = rememberPagerState(initialPage = startPage) { videos.size }
     val slots = remember {
         Array(2) {
@@ -172,20 +181,22 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     val isActive = idx == (curState.value and 1)
-                    val uri = p.currentMediaItem?.localConfiguration?.uri?.toString()
+                    val curMi = p.currentMediaItem
+                    val uri = curMi?.localConfiguration?.uri?.toString()
                     val fallback = uri?.let { Media.mp4Url(it) }
                     if (isActive && fallback != null && fallback != uri) {
                         p.setMediaItem(
-                            MediaItem.Builder().setMediaId(p.currentMediaItem?.mediaId ?: "").setUri(fallback).build()
+                            MediaItem.Builder().setMediaId(curMi.mediaId).setUri(fallback).build()
                         )
                         p.prepare()
                         return
                     }
                     if (isActive) {
-                        val cid = p.currentMediaItem?.mediaId ?: s.assignedId
+                        val cid = curMi?.mediaId ?: s.assignedId
                         if (s.retriedId != cid) {
                             s.retriedId = cid
                             s.loadErr = false
+                            if (curMi != null) p.setMediaItem(curMi, true)
                             p.prepare()
                         } else {
                             s.loadErr = true
@@ -203,6 +214,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
             listener
         }
         onDispose {
+            MediaCache.setActivePlayback(null, true)
             for (idx in 0..1) {
                 val p = slots[idx].player
                 p.removeListener(listeners[idx])
@@ -298,7 +310,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         other.player.playWhenReady = false
         other.player.volume = 0f
 
-        val curItem = MediaItem.Builder().setMediaId(v.id).setUri(Uri.parse(Media.playUrl(v.url, v.duration))).setMimeType(Media.mime(v.url)).build()
+        val curItem = Media.buildItem(v)
+        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), activeSlot.renderedId == v.id)
         if (activeSlot.assignedId != v.id) {
             activeSlot.assignedId = v.id
             activeSlot.renderedId = null
@@ -310,6 +323,7 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         } else if (activeSlot.player.playbackState == Player.STATE_IDLE) {
             activeSlot.loadErr = false
             activeSlot.isBuffering = true
+            activeSlot.player.setMediaItem(curItem)
             activeSlot.player.prepare()
         }
 
@@ -323,26 +337,43 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         }
     }
 
-    // Fast safety-net watcher so the thumbnail cover lifts as soon as active frames advance
-    LaunchedEffect(curId, activeSlot.assignedId) {
+    // Fast safety-net watcher: lifts cover on first rendered frame/position and only errors on genuine zero-progress stall
+    LaunchedEffect(curId, activeSlot.assignedId, activeSlot.retryGen) {
+        val activeUrl = videos.getOrNull(cur)?.let { Media.playUrl(it.url, it.duration) }
         activeSlot.loadErr = false
-        var waitedMs = 0L
+        var stalledMs = 0L
+        var lastBufPos = activeSlot.player.bufferedPosition
+        var lastPlayPos = activeSlot.player.currentPosition
         while (activeSlot.renderedId != curId) {
-            if (activeSlot.player.currentMediaItem?.mediaId == curId && activeSlot.player.currentPosition > 25L) {
+            val curPos = activeSlot.player.currentPosition
+            val bufPos = activeSlot.player.bufferedPosition
+            val pState = activeSlot.player.playbackState
+            if (activeSlot.player.currentMediaItem?.mediaId == curId &&
+                (curPos > 25L || (activeSlot.player.isPlaying && pState == Player.STATE_READY))) {
                 activeSlot.renderedId = curId
                 activeSlot.loadErr = false
                 activeSlot.isBuffering = false
+                MediaCache.setActivePlayback(activeUrl, true)
+                break
             } else {
+                MediaCache.setActivePlayback(activeUrl, false)
                 delay(40)
-                if (!userPaused && Feed.activeVideo == null) {
-                    waitedMs += 40
-                    if (waitedMs > 10_000L && !activeSlot.loadErr) {
+                if (!userPaused && Feed.activeVideo == null && !activeSlot.loadErr) {
+                    if (bufPos > lastBufPos + 100L || curPos > lastPlayPos) {
+                        lastBufPos = bufPos
+                        lastPlayPos = curPos
+                        stalledMs = 0L
+                    } else {
+                        stalledMs += 40
+                    }
+                    if (stalledMs > 22_000L) {
                         activeSlot.loadErr = true
                         activeSlot.isBuffering = false
                     }
                 }
             }
         }
+        MediaCache.setActivePlayback(activeUrl, true)
     }
 
     // Once settled on current page, pre-prepare & decode frame 0 of the next clip in the standby slot
@@ -351,8 +382,8 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         val nextV = videos.getOrNull(cur + 1)
         val standby = slots[1 - (cur and 1)]
         if (activeSlot.renderedId != curId) {
-            // Give the active clip up to 250ms priority before decoding the standby frame
-            delay(250)
+            // Give the active clip priority before decoding the standby frame
+            delay(650)
         }
         if (nextV == null) {
             standby.assignedId = null
@@ -367,16 +398,17 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
             standby.isBuffering = false
             standby.player.playWhenReady = false
             standby.player.volume = 0f
-            standby.player.setMediaItem(
-                MediaItem.Builder().setMediaId(nextV.id).setUri(Uri.parse(Media.playUrl(nextV.url, nextV.duration))).setMimeType(Media.mime(nextV.url)).build()
-            )
+            standby.player.setMediaItem(Media.buildItem(nextV))
             standby.player.prepare()
         }
     }
 
-    // Start local full-file pre-saving of upcoming clips & thumbnails immediately without canceling mid-tap
-    LaunchedEffect(curId, videos.size) {
-        if (activeSlot.renderedId != curId) delay(350)
+    // Start local pre-saving of upcoming clips & thumbnails only after active clip renders its first frame
+    LaunchedEffect(curId, activeSlot.renderedId == curId, videos.size) {
+        if (activeSlot.renderedId != curId) {
+            delay(1500)
+            if (activeSlot.renderedId != curId && !userPaused) return@LaunchedEffect
+        }
         MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 12)
     }
 
@@ -536,7 +568,10 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                                     slot.retriedId = null
                                     slot.renderedId = null
                                     slot.isBuffering = true
+                                    slot.retryGen++
+                                    slot.player.setMediaItem(Media.buildItem(v), true)
                                     slot.player.prepare()
+                                    slot.player.playWhenReady = !userPaused && Feed.activeVideo == null
                                 }) { Text("إعادة المحاولة", color = MaterialTheme.colorScheme.primary) }
                             }
                         } else if ((slot.renderedId != v.id || slot.isBuffering) && !userPaused) {

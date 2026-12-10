@@ -421,8 +421,10 @@ object Feed {
             }
             cacheUpdatedAt = cached.updatedAtMs
         }
-        val targets = cached.videos.filter { it.portrait }.ifEmpty { cached.videos }
-        MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+        if (!Ui.inClips) {
+            val targets = cached.videos.filter { it.portrait }.ifEmpty { cached.videos }
+            MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+        }
     }
 
     private fun persistCacheAsync() {
@@ -455,7 +457,16 @@ object Feed {
         if (videos.isEmpty()) {
             restoreFromCache()
         }
-        val (c, t) = api("GET", videosQuery(PAGE_SIZE, null))
+        var (c, t) = api("GET", videosQuery(PAGE_SIZE, null))
+        if (c == 401 && !App.loggedIn) {
+            // Saved session was expired and cleared by refreshSession(); retry public feed as guest
+            val res = api("GET", videosQuery(PAGE_SIZE, null))
+            c = res.first; t = res.second
+        } else if (c == -1 || c >= 500) {
+            kotlinx.coroutines.delay(700)
+            val res = api("GET", videosQuery(PAGE_SIZE, null))
+            c = res.first; t = res.second
+        }
         if (c == 200) {
             try {
                 // Parsing the JSON of a page is pure work: keep it off the main thread
@@ -512,8 +523,10 @@ object Feed {
                 appCtx?.let { ctx ->
                     // Cache the order actually shown so the next cold start paints the same list
                     VideoMetadataCache.save(ctx, finalOrder)
-                    val targets = finalOrder.filter { it.portrait }.ifEmpty { finalOrder }
-                    MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+                    if (!Ui.inClips) {
+                        val targets = finalOrder.filter { it.portrait }.ifEmpty { finalOrder }
+                        MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+                    }
                 }
             } catch (_: Exception) {
                 if (videos.isEmpty()) error = true else isOffline = true
