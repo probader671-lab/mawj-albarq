@@ -78,6 +78,10 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private const val PRELOAD_HEADROOM_MS = 8_000L
+
+private fun Player.isLoadingFinished(): Boolean = duration > 0 && bufferedPosition >= duration
+
 private class ClipSlotState(val player: ExoPlayer) {
     var assignedId by mutableStateOf<String?>(null)
     var renderedId by mutableStateOf<String?>(null)
@@ -273,13 +277,13 @@ fun ClipsScreen(
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     s.isBuffering = state == Player.STATE_BUFFERING
-                    if (idx == (curState.value and 1)) {
+                    if (idx == (curState.value and 1) && Feed.activeVideo == null) {
                         val activeUrl = p.currentMediaItem?.localConfiguration?.uri?.toString()
                         val bufAhead = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0L)
                         MediaCache.setActivePlayback(
                             activeUrl,
                             ready = s.renderedId == s.assignedId && state != Player.STATE_BUFFERING,
-                            needsBandwidth = state == Player.STATE_BUFFERING || bufAhead < 8_000L
+                            needsBandwidth = state == Player.STATE_BUFFERING || (bufAhead < PRELOAD_HEADROOM_MS && !p.isLoadingFinished())
                         )
                     }
                 }
@@ -318,7 +322,8 @@ fun ClipsScreen(
             listener
         }
         onDispose {
-            MediaCache.setActivePlayback(null, true)
+            MediaCache.cancelPrefetch()
+            if (Feed.activeVideo == null) MediaCache.setActivePlayback(null, true)
             for (idx in 0..1) {
                 val p = slots[idx].player
                 p.removeListener(listeners[idx])
@@ -331,10 +336,16 @@ fun ClipsScreen(
 
     var userPaused by remember(curId) { mutableStateOf(false) }
     var pausedByLife by remember { mutableStateOf(false) }
+    var foreground by remember { mutableStateOf(true) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
             val p = slots[curState.value and 1].player
+            if (e == Lifecycle.Event.ON_PAUSE) {
+                foreground = false
+                MediaCache.cancelPrefetch()
+            }
+            if (e == Lifecycle.Event.ON_RESUME) foreground = true
             if (e == Lifecycle.Event.ON_PAUSE && !(videos.getOrNull(curState.value)?.isQuran == true && QuranPrefs.enabled(ctx))) {
                 pausedByLife = p.playWhenReady
                 p.playWhenReady = false
@@ -407,15 +418,17 @@ fun ClipsScreen(
     DisposableEffect(Unit) { onDispose { tracker.stop() } }
     LaunchedEffect(curId) { Watch.save(ctx, curId); tracker.switchTo(videos.getOrNull(cur)) }
 
-    // Activate the current clip on its slot immediately (reusing pre-decoded standby whenever already prepared)
+    // Prepare only the current slot; the disk cache handles lookahead.
     LaunchedEffect(curId) {
         val v = videos[cur]
         val other = slots[1 - (cur and 1)]
         other.player.playWhenReady = false
+        other.player.stop()
+        other.renderedId = null
         other.player.volume = 0f
 
         val curItem = Media.buildItem(v)
-        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), activeSlot.renderedId == v.id)
+        if (Feed.activeVideo == null) MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), activeSlot.renderedId == v.id)
         if (activeSlot.assignedId != v.id) {
             activeSlot.assignedId = v.id
             activeSlot.renderedId = null
@@ -457,10 +470,9 @@ fun ClipsScreen(
                 activeSlot.renderedId = curId
                 activeSlot.loadErr = false
                 activeSlot.isBuffering = false
-                MediaCache.setActivePlayback(activeUrl, true)
                 break
             } else {
-                MediaCache.setActivePlayback(activeUrl, false)
+                if (Feed.activeVideo == null) MediaCache.setActivePlayback(activeUrl, false)
                 delay(40)
                 if (!userPaused && Feed.activeVideo == null && !activeSlot.loadErr) {
                     if (bufPos > lastBufPos + 100L || curPos > lastPlayPos) {
@@ -477,63 +489,37 @@ fun ClipsScreen(
                 }
             }
         }
-        MediaCache.setActivePlayback(
+        if (Feed.activeVideo == null) MediaCache.setActivePlayback(
             activeUrl,
             ready = true,
-            needsBandwidth = (activeSlot.player.bufferedPosition - activeSlot.player.currentPosition) < 8_000L
+            needsBandwidth = activeSlot.player.playbackState != Player.STATE_READY ||
+                (activeSlot.player.bufferedPosition - activeSlot.player.currentPosition < PRELOAD_HEADROOM_MS && !activeSlot.player.isLoadingFinished())
         )
     }
 
-    // Once settled on current page, pre-prepare the next clip only after current clip has smooth audio/video buffer
-    LaunchedEffect(settled, curId, videos.size, Feed.activeVideo) {
-        if (settled != cur || Feed.activeVideo != null) return@LaunchedEffect
-        val nextV = videos.getOrNull(cur + 1)
-        val standby = slots[1 - (cur and 1)]
-        var waited = 0L
-        while (waited < 2500L && (activeSlot.renderedId != curId || (activeSlot.player.bufferedPosition - activeSlot.player.currentPosition) < 2_000L)) {
-            if (userPaused) break
-            delay(150)
-            waited += 150
+    // Only one network prefetcher: no standby player competing for bandwidth.
+    LaunchedEffect(settled, curId, videos.size, Feed.activeVideo, foreground) {
+        if (settled == cur && Feed.activeVideo == null && foreground) {
+            MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 2)
+        } else {
+            MediaCache.cancelPrefetch()
         }
-        if (nextV == null) {
-            standby.assignedId = null
-            standby.renderedId = null
-            standby.player.stop()
-            standby.player.clearMediaItems()
-        } else if (standby.assignedId != nextV.id) {
-            standby.assignedId = nextV.id
-            standby.renderedId = null
-            standby.loadErr = false
-            standby.retriedId = null
-            standby.isBuffering = false
-            standby.player.playWhenReady = false
-            standby.player.volume = 0f
-            standby.player.setMediaItem(Media.buildItem(nextV))
-            standby.player.prepare()
-        }
-    }
-
-    // Start local pre-saving of upcoming clips & thumbnails only after active clip renders its first frame
-    LaunchedEffect(curId, activeSlot.renderedId == curId, videos.size) {
-        if (activeSlot.renderedId != curId) {
-            delay(1500)
-            if (activeSlot.renderedId != curId && !userPaused) return@LaunchedEffect
-        }
-        MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 6)
     }
 
     LaunchedEffect(curId) {
         val activeUrl = videos.getOrNull(cur)?.let { Media.playUrl(it.url, it.duration) }
+        var posSaveTicks = 0
         while (true) {
-            delay(1000)
+            delay(250)
+            if (Feed.activeVideo != null || !foreground) continue
             val d = activePlayer.duration
             val bufAhead = (activePlayer.bufferedPosition - activePlayer.currentPosition).coerceAtLeast(0L)
             MediaCache.setActivePlayback(
                 activeUrl,
                 ready = !activeSlot.isBuffering && activeSlot.renderedId == curId,
-                needsBandwidth = activeSlot.isBuffering || bufAhead < 8_000L
+                needsBandwidth = activeSlot.isBuffering || (bufAhead < PRELOAD_HEADROOM_MS && !activePlayer.isLoadingFinished())
             )
-            if (d > 0) Watch.savePos(ctx, curId, (activePlayer.currentPosition.toFloat() / d).coerceIn(0f, 1f))
+            if (++posSaveTicks % 4 == 0 && d > 0) Watch.savePos(ctx, curId, (activePlayer.currentPosition.toFloat() / d).coerceIn(0f, 1f))
         }
     }
     var hapticPageArmed by remember { mutableStateOf(false) }
@@ -1019,7 +1005,11 @@ fun ClipsScreen(
                                         userPaused = !userPaused
                                         activePlayer.playWhenReady = !userPaused && Feed.activeVideo == null
                                     },
-                                    onSeek = { target -> activePlayer.seekTo(target); posMs = target },
+                                    onSeek = { target ->
+                                        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), false, needsBandwidth = true)
+                                        activePlayer.seekTo(target)
+                                        posMs = target
+                                    },
                                     onCycleSpeed = { speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.5f; else -> 1f } },
                                     onToggleMute = {
                                         muted = !muted
