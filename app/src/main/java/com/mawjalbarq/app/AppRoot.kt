@@ -118,14 +118,14 @@ fun AppRoot(prefs: ThemePrefs) {
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     Keep(0) { HomeScreen(onOpen = { sel = 1 }, onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }, onNotifs = { notifs = true }, onGames = { games = true }) }
-                    if (sel == 1) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 }, onSuggestions = { suggestions = true })
+                    if (sel == 1 && !UpdateState.blocking) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 }, onSuggestions = { suggestions = true })
                     if (sel == 2) UploadScreen(onNeedLogin = { sel = 4 }, onDone = { sel = 1 })
                     Keep(3) { PostsScreen(onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }) }
                     Keep(4) { ProfileScreen(prefs, onOpenFeed = { sel = 1 }, onSuggestions = { suggestions = true }, onGoUpload = { sel = 2 }) }
 
                     // Floating Mini-Player when minimized from FullPlayer
                     val mini = Feed.minimizedVideo
-                    val showMini = mini != null && Feed.activeVideo == null && !suggestions && !notifs && sel != 1
+                    val showMini = !UpdateState.blocking && mini != null && Feed.activeVideo == null && !suggestions && !notifs && sel != 1
                     Box(
                         Modifier
                             .align(Alignment.BottomCenter)
@@ -236,7 +236,7 @@ fun AppRoot(prefs: ThemePrefs) {
             }
             if (games) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { GamesScreen { games = false } }
             if (suggestions) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { SuggestionsScreen { suggestions = false } }
-            Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
+            if (!UpdateState.blocking) Feed.activeVideo?.let { v -> if (v.w > 0 && v.h > v.w) PortraitPlayer(v) { Feed.activeVideo = null } else FullPlayer(v) { Feed.activeVideo = null } }
             if (OnboardingGuide.fullGuideOpen) {
                 CompleteGuideScreen(
                     onBack = { OnboardingGuide.fullGuideOpen = false },
