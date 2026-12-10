@@ -20,8 +20,8 @@ object VcdnMode {
         on = sp?.getBoolean("vcdn_test", false) ?: false
     }
     fun set(b: Boolean) { on = b; sp?.edit()?.putBoolean("vcdn_test", b)?.apply() }
-    /** Query filter: vcdn videos only in test mode, never in normal mode. */
-    fun filter(): String = if (on) "&storage_type=eq.vcdn" else "&storage_type=neq.vcdn"
+    /** Query filter: vcdn videos only in test mode, never in normal mode. vcdn cannot play clips under ~5 s, so those are not listed. */
+    fun filter(): String = if (on) "&storage_type=eq.vcdn&duration=gte.6" else "&storage_type=neq.vcdn"
 }
 
 /** Delivery URLs for Cloudinary media. Non-Cloudinary URLs pass through unchanged. */
