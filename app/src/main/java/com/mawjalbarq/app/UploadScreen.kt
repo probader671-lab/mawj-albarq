@@ -75,6 +75,30 @@ private fun readMeta(ctx: Context, uri: Uri): Meta {
     } finally { r.release() }
 }
 
+/** True when the source video is already H.264 (plays everywhere): then it is uploaded exactly as it is, no re-encoding, no quality loss. */
+private fun isH264(ctx: Context, uri: Uri): Boolean = try {
+    val ex = android.media.MediaExtractor()
+    try {
+        ex.setDataSource(ctx, uri, null)
+        var ok = false
+        for (i in 0 until ex.trackCount) {
+            val m = ex.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME) ?: continue
+            if (m.startsWith("video/")) { ok = m == "video/avc"; break }
+        }
+        ok
+    } finally { ex.release() }
+} catch (_: Exception) { false }
+
+/** Original file when it is H.264, otherwise a re-encode (only for formats that do not play everywhere, such as HEVC). */
+suspend fun prepareFile(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean {
+    val same = withContext(Dispatchers.IO) {
+        if (!isH264(ctx, uri)) false else try {
+            ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } } != null && out.length() > 0
+        } catch (_: Exception) { out.delete(); false }
+    }
+    return same || compress(ctx, uri, out, meta)
+}
+
 suspend fun compress(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean = suspendCancellableCoroutine { cont ->
     Handler(Looper.getMainLooper()).post {
         try {
@@ -82,9 +106,9 @@ suspend fun compress(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean = s
             val portrait = meta.h > meta.w
             // Smaller output for weak phones / slow networks: data-saver switch or a long video (> 10 min) = 480p, else 720p
             val small = Media.dataSaver || meta.durMs > 10 * 60_000L
-            val long = if (small) 854 else 1280      // portrait height cap
-            val short = if (small) 480 else 720      // landscape height cap
-            val bitrate = if (small) 1_100_000 else 2_500_000
+            val long = if (small) 854 else 1920      // portrait height cap
+            val short = if (small) 480 else 1080      // landscape height cap
+            val bitrate = if (small) 1_100_000 else 8_000_000
             if (portrait && meta.h > long) effects.add(Presentation.createForHeight(long))
             else if (!portrait && meta.h > short) effects.add(Presentation.createForHeight(short))
             val item = EditedMediaItem.Builder(MediaItem.fromUri(uri)).setEffects(Effects(emptyList(), effects)).build()
@@ -324,13 +348,13 @@ private suspend fun autoText(ctx: Context, video: File, full: Boolean): AiText {
 
 enum class UploadStage(val label: String, val stepIndex: Int) {
     IDLE("", 0),
-    PREPARING("جارٍ تجهيز الملف...", 1),
-    COMPRESSING("جارٍ ضغط وتجهيز الفيديو...", 1),
-    ANALYZING("جارٍ تحليل الصوت وكتابة العنوان...", 2),
-    CHECKING("جارٍ فحص الجودة والمحتوى...", 3),
-    UPLOADING("جارٍ رفع المقطع...", 4),
-    PUBLISHING("جارٍ نشر المقطع...", 5),
-    DONE("تم نشر المقطع بنجاح", 5),
+    PREPARING("المرحلة ١ من ٥", 1),
+    COMPRESSING("المرحلة ١ من ٥", 1),
+    ANALYZING("المرحلة ٢ من ٥", 2),
+    CHECKING("المرحلة ٣ من ٥", 3),
+    UPLOADING("المرحلة ٤ من ٥", 4),
+    PUBLISHING("المرحلة ٥ من ٥", 5),
+    DONE("تم النشر", 5),
     FAILED("تعذر إتمام النشر", 0)
 }
 
@@ -344,6 +368,27 @@ object UploadJobs {
     var canRetryLast by mutableStateOf(false)
     var pending by mutableIntStateOf(0)
     var pct by mutableIntStateOf(-1)   // 0-100 during the upload phase, -1 = indeterminate (compress/AI/moderation)
+    private var ticker: kotlinx.coroutines.Job? = null
+    /** Progress is one smooth bar: 5% at once, creeps up in every stage, upload fills 50-95%, never goes back. */
+    private fun cap(): Int = when (stage) {
+        UploadStage.COMPRESSING, UploadStage.PREPARING -> 30
+        UploadStage.ANALYZING -> 40
+        UploadStage.CHECKING -> 49
+        UploadStage.UPLOADING -> 94
+        UploadStage.PUBLISHING -> 99
+        else -> 100
+    }
+    private fun startTicker() {
+        if (ticker?.isActive == true) return
+        ticker = scope.launch {
+            while (pending > 0) {
+                kotlinx.coroutines.delay(350)
+                if (stage == UploadStage.DONE || stage == UploadStage.FAILED || stage == UploadStage.IDLE) continue
+                if (pct in 0 until cap()) pct += 1
+            }
+        }
+    }
+    fun setUp(p: Float) { val v = 50 + (p * 44).toInt(); if (v > pct) pct = v.coerceAtMost(94) }
     private val gate = kotlinx.coroutines.sync.Semaphore(1)   // one video at a time (weak phones)
     private fun toast(c: Context, m: String) { android.widget.Toast.makeText(c, m, android.widget.Toast.LENGTH_LONG).show() }
 
@@ -392,13 +437,14 @@ object UploadJobs {
         activeTitle = title.ifBlank { "مقطع جديد" }
         stage = UploadStage.PREPARING
         status = UploadStage.PREPARING.label
-        pct = -1
+        pct = 5
         (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(4472)
         pending++
+        startTicker()
         UploadService.start(ctx.applicationContext)
         scope.launch {
             gate.acquire()
-            try { run(ctx, src, title, desc, meta, bigSrc, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending--; pct = -1 }
+            try { run(ctx, src, title, desc, meta, bigSrc, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending--; if (stage != UploadStage.DONE) pct = -1 else pct = 100 }
         }
     }
 
@@ -406,11 +452,10 @@ object UploadJobs {
         var title = title0; var desc = desc0
         val out = File(ctx.cacheDir, "upload_" + System.currentTimeMillis() + ".mp4")
         stage = UploadStage.COMPRESSING
-        status = "جارٍ ضغط الفيديو وتجهيزه..."
-        pct = -1
-        if (!compress(ctx, src, out, meta)) { status = ""; fail(ctx, "فشل ضغط الفيديو"); return }
+        status = "المرحلة ١ من ٥"
+        if (!prepareFile(ctx, src, out, meta)) { status = ""; fail(ctx, "فشل ضغط الفيديو"); return }
         stage = UploadStage.ANALYZING
-        status = if (title.isBlank()) "جارٍ تحليل الصوت وكتابة العنوان..." else "جارٍ تحليل الصوت..."
+        status = "المرحلة ٢ من ٥"
         val ai = autoText(ctx, out, title.isBlank())
         if (title.isBlank()) {
             title = ai.title.ifBlank { "فيديو" }
@@ -418,7 +463,7 @@ object UploadJobs {
             activeTitle = title
         }
         stage = UploadStage.CHECKING
-        status = "جارٍ فحص الجودة والمحتوى..."
+        status = "المرحلة ٣ من ٥"
         val cfg = ModConfig.load()
         val mod = Moderation.check(ctx, out, cfg)
         val reasons = ArrayList(mod.reasons)
@@ -436,27 +481,25 @@ object UploadJobs {
         var r: JSONObject? = null
         var iaId: String? = null
         stage = UploadStage.UPLOADING
-        pct = 0
-        status = "جارٍ رفع الفيديو... 0%"
+        status = "المرحلة ٤ من ٥"
         var vcdnId: String? = null
         if (VcdnMode.on) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
             if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "في وضع التجربة أقل مدة للفيديو 6 ثواني (الفيديوهات القصيرة جداً لا تعمل على vcdn)", false); return }
             if (out.length() > 100L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"); return }
-            vcdnId = uploadVcdn(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
+            vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else if (useArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
+            iaId = uploadArchive(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
-            r = uploadCloudinary(out) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
+            r = uploadCloudinary(out) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (r == null) {
                 // Cloudinary is down, over its limit or out of transfer: publish through archive.org instead
-                pct = 0
-                status = "جارٍ الرفع عبر مصدر بديل... 0%"
+                status = "المرحلة ٤ من ٥"
                 val om2 = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-                iaId = uploadArchive(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ الرفع عبر مصدر بديل... $pct%" }
+                iaId = uploadArchive(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
                 if (iaId != null) r = JSONObject().put("width", om2.w).put("height", om2.h).put("duration", om2.durMs / 1000.0).put("bytes", out.length())
             }
         }
@@ -465,8 +508,7 @@ object UploadJobs {
         if (!keepForDeep) out.delete()
         if (r == null) { status = ""; fail(ctx, lastVcdnErr ?: "فشل الرفع، تحقق من الاتصال"); return }
         stage = UploadStage.PUBLISHING
-        pct = -1
-        status = "جارٍ نشر المقطع وإضافته للقائمة..."
+        status = "المرحلة ٥ من ٥"
         val pid = vcdnId ?: iaId ?: r.getString("public_id")
         val w = r.optInt("width"); val h = r.optInt("height")
         val labels = LinkedHashSet<String>()
@@ -512,7 +554,7 @@ object UploadJobs {
                 toast(ctx, "المقطع قيد المراجعة وسيُنشر بعد موافقة الإدارة")
             } else {
                 stage = UploadStage.DONE
-                status = "تم نشر المقطع بنجاح!"
+                status = "تم النشر"
                 toast(ctx, "تم نشر الفيديو!"); onPublished()
                 // Deeper pass after publishing: 24 frames and up to 4 min of audio. A violation restricts the video and notifies the uploader.
                 val vid = try { JSONArray(rt).getJSONObject(0).getString("id") } catch (_: Exception) { null }
@@ -965,11 +1007,11 @@ private fun LiveUploadStatusCard(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val stages = remember {
         listOf(
-            1 to "الضغط",
-            2 to "التحليل",
-            3 to "الفحص",
-            4 to "الرفع",
-            5 to "النشر"
+            1 to "المرحلة ١",
+            2 to "المرحلة ٢",
+            3 to "المرحلة ٣",
+            4 to "المرحلة ٤",
+            5 to "المرحلة ٥"
         )
     }
     val accent = when (st) {
@@ -1021,7 +1063,7 @@ private fun LiveUploadStatusCard(
                         fontFamily = Tajawal
                     )
                 }
-                if (st == UploadStage.UPLOADING && pct in 0..100) {
+                if (st != UploadStage.DONE && st != UploadStage.FAILED && pct in 0..100) {
                     Text(
                         text = "$pct%",
                         color = accent,
@@ -1037,7 +1079,7 @@ private fun LiveUploadStatusCard(
             }
 
             if (st != UploadStage.FAILED && st != UploadStage.DONE) {
-                if (st == UploadStage.UPLOADING && pct in 0..100) {
+                if (st != UploadStage.DONE && st != UploadStage.FAILED && pct in 0..100) {
                     LinearProgressIndicator(
                         progress = { (pct / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
