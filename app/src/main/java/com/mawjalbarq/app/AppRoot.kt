@@ -376,8 +376,8 @@ private fun MiniPlayerBar(v: Video, onResume: () -> Unit, onClose: () -> Unit) {
 @Composable
 private fun PillBar(sel: Int, onSel: (Int) -> Unit, modifier: Modifier) {
     val barShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    val barBg = if (Pal.isDark) Color(0xF0172542) else Color(0xF5F4F8FF)
-    val barBorder = MaterialTheme.colorScheme.primary.copy(alpha = if (Pal.isDark) 0.42f else 0.28f)
+    val barBg = if (Pal.isDark) Color(0x9E0B0F17) else Color(0xCCFFFFFF)
+    val barBorder = if (Pal.isDark) Color(0x28FFFFFF) else Color(0x18000000)
     val idleTint = if (Pal.isDark) Color(0xFFB8C9E8) else Color(0xFF475569)
     val uploadBrush = androidx.compose.ui.graphics.Brush.linearGradient(
         listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
@@ -387,7 +387,7 @@ private fun PillBar(sel: Int, onSel: (Int) -> Unit, modifier: Modifier) {
             .fillMaxWidth()
             .clip(barShape)
             .background(barBg)
-            .border(0.85.dp, barBorder, barShape)
+            .border(0.75.dp, barBorder, barShape)
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
