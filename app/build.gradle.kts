@@ -14,21 +14,8 @@ android {
         versionCode = System.getenv("BUILD_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "1.0." + (System.getenv("BUILD_VERSION_CODE") ?: "0")
 
-        val envProps = Properties()
-        val envFile = rootProject.file(".env")
-        if (envFile.exists()) {
-            envFile.inputStream().use { stream -> envProps.load(stream) }
-        }
-        val rawVcdnKey = (envProps.getProperty("VCDN_API_KEY")
-            ?: System.getenv("VCDN_API_KEY")
-            ?: "")
-            .trim()
-            .removeSurrounding("\"")
-            .removeSurrounding("'")
-        val safeVcdnKey = if (rawVcdnKey == "YOUR_VCDN_API_KEY") "" else rawVcdnKey
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-        buildConfigField("String", "VCDN_API_KEY", "\"$safeVcdnKey\"")
+        // No secret is built into the app. The upload service key lives only in the server function.
+        buildConfigField("String", "VCDN_API_KEY", "\"\"")
     }
     signingConfigs {
         create("fixed") {
