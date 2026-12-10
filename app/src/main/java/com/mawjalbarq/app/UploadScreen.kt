@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +38,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -632,6 +634,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
     var askArchive by remember { mutableStateOf(false) }
+    var askTestHost by remember(uri) { mutableStateOf(false) }
     var archiveApprovedUri by remember { mutableStateOf<Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) {
@@ -982,18 +985,71 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             }
         }
         LaunchedEffect(archiveApprovedUri) { if (archiveApprovedUri != null && archiveApprovedUri == uri && !busy) go() }
+        if (VcdnMode.on && askTestHost && uri != null) TestUploadHostPicker(
+            onDismiss = { askTestHost = false },
+            onVcdn = {
+                askTestHost = false
+                if (VcdnMode.on && !busy && uri != null) go()
+            }
+        )
 
         Button(
             enabled = uri != null && !busy,
             modifier = Modifier.fillMaxWidth().height(54.dp).testTag("upload_publish_button"),
             shape = RoundedCornerShape(16.dp),
-            onClick = { archiveApprovedUri = null; go() }
+            onClick = {
+                archiveApprovedUri = null
+                if (VcdnMode.on) askTestHost = true else go()
+            }
         ) {
             Icon(Icons.Filled.CloudUpload, null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("نشر المقطع", fontSize = 15.5.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
         }
     }
+}
+
+private enum class TestUploadHost(val label: String, val detail: String, val selectable: Boolean = false) {
+    VCDN("VCDN", "متاح · قد يعمل رابط التشغيل خارج التطبيق", true),
+    ARCHIVE("Internet Archive", "غير متاح · جارٍ تأمين الرفع"),
+    IMGBASKET("ImgBasket", "غير متاح · لا توجد طريقة رفع رسمية من داخل التطبيق"),
+    REELM("Reelm", "غير متاح · خيار تجريبي برصيد تخزين محدود")
+}
+
+@Composable
+private fun TestUploadHostPicker(onDismiss: () -> Unit, onVcdn: () -> Unit) {
+    var selected by remember { mutableStateOf<TestUploadHost?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("اختر الاستضافة", fontFamily = Cairo) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (host in TestUploadHost.entries) {
+                    val checked = selected == host
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .testTag("test_upload_host_${host.name.lowercase()}")
+                            .selectable(selected = checked, enabled = host.selectable, role = Role.RadioButton, onClick = { selected = host })
+                            .padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = checked, onClick = null, enabled = host.selectable)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(host.label, fontFamily = Cairo, fontWeight = FontWeight.Bold)
+                            Text(host.detail, fontFamily = Tajawal, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = selected == TestUploadHost.VCDN, onClick = onVcdn) {
+                Text("رفع على VCDN", fontFamily = Cairo)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", fontFamily = Cairo) } }
+    )
 }
 
 @Composable
