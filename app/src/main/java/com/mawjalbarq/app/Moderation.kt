@@ -102,7 +102,7 @@ object Moderation {
                 }
             } finally { runCatching { nsfw.close() }; runCatching { det.close() } }
         } catch (e: Throwable) { review = true; reasons += "visual_check_failed" }
-        if (nsfwMax >= cfg.nsfwBlock || hi >= (if (deep) 3 else 2)) { block = true; reasons += "nsfw" }
+        if (nsfwMax >= cfg.nsfwBlock || hi >= (if (deep) 4 else 3)) { block = true; reasons += "nsfw" }
         else if (nsfwMax >= cfg.nsfwReview) { review = true; reasons += "nsfw_uncertain" }
         if (faces > 0 && !deep) {
             when (genderCheck(faceFrames)) {
@@ -190,7 +190,7 @@ object Moderation {
             }
             // Loosened (build 16): one clear male/covered face with no female evidence is enough; a few blurry or side-on faces no longer force review.
             if (seen == 0 && covered == 0) "male"   // Face++ found no real face (the on-device detector fired on something small): nothing to judge
-            else if (female == 0 && male + covered >= 1 && bad <= 2 * (male + covered)) "male"
+            else if (female == 0 && male + covered >= 1 && bad <= 4 * (male + covered) + 2) "male"   // no female evidence: allow (loosened: blurry faces no longer hold videos)
             else if (bad == 0 && female >= 2 && male == 0) "female"
             else "unsure"
         } catch (e: Throwable) { "unsure" }
