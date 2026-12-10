@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -691,7 +691,7 @@ fun EditProfileSheet(cur: ProfileData, onDone: (Boolean) -> Unit) {
                         .heightIn(min = 48.dp)
                         .testTag("reset_default_banner_button")
                 ) {
-                    Icon(Icons.Filled.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("افتراضي", fontFamily = Cairo, fontSize = 12.5.sp)
                 }
