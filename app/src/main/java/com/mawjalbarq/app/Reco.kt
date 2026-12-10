@@ -76,9 +76,15 @@ object Reco {
         if (loadedFor == u) return
         sig.clear(); taste.clear()
         try {
-            val (c, t) = api("GET", "/rest/v1/user_video_signals?user_id=eq.$u&select=video_id,watch_ms,completed,skipped,not_interested,views_count&order=updated_at.desc,video_id.desc&limit=1000")
-            if (c == 200) { val a = JSONArray(t); for (i in 0 until a.length()) { val o = a.getJSONObject(i)
-                sig[o.getString("video_id")] = Sig(o.optInt("watch_ms"), o.optBoolean("completed"), o.optBoolean("skipped"), o.optBoolean("not_interested"), o.optInt("views_count")) } }
+            // all watched videos, in pages of 1000 (up to 6000), so old ones do not come back
+            for (page in 0 until 6) {
+                val (c, t) = api("GET", "/rest/v1/user_video_signals?user_id=eq.$u&select=video_id,watch_ms,completed,skipped,not_interested,views_count&order=updated_at.desc,video_id.desc&limit=1000&offset=${page * 1000}")
+                if (c != 200) break
+                val a = JSONArray(t)
+                for (i in 0 until a.length()) { val o = a.getJSONObject(i)
+                    sig[o.getString("video_id")] = Sig(o.optInt("watch_ms"), o.optBoolean("completed"), o.optBoolean("skipped"), o.optBoolean("not_interested"), o.optInt("views_count")) }
+                if (a.length() < 1000) break
+            }
             val (c2, t2) = api("GET", "/rest/v1/user_taste?user_id=eq.$u&select=key,score&limit=500")
             if (c2 == 200) { val a = JSONArray(t2); for (i in 0 until a.length()) { val o = a.getJSONObject(i); taste[o.getString("key")] = o.optDouble("score").toFloat() } }
             val (c3, t3) = api("GET", "/rest/v1/backend_settings?key=eq.reco_config&select=value")
@@ -92,7 +98,7 @@ object Reco {
         } catch (_: Exception) {}
     }
 
-    fun seen(v: Video): Boolean = sig[v.id]?.let { it.completed || it.watchMs >= 3000 } == true
+    fun seen(v: Video): Boolean = sig[v.id]?.let { it.completed || it.skipped || it.watchMs >= 3000 || it.views > 0 } == true
 
     private fun affinity(v: Video): Float = (taste["cat:" + categoryOf(v)] ?: 0f) + 0.6f * (taste["cr:" + v.userId] ?: 0f)
 
