@@ -543,7 +543,7 @@ object Feed {
             val maxPages = if (ensureWide) 2 else 1
             while (hasMore && pages < maxPages) {
                 val (c, t) = api("GET", videosQuery(PAGE_SIZE, nextCursor))
-                if (c != 200) break
+                if (c != 200) { kotlinx.coroutines.delay(3000); break }   // back off so a failing request cannot retry in a tight loop
                 val (raw, parsed) = parse(t)
                 if (raw == 0) {
                     hasMore = false
