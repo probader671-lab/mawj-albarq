@@ -128,7 +128,6 @@ suspend fun compress(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean = s
 
 private const val IA_MAX_CLOUDINARY = 95L * 1024 * 1024   // Cloudinary free plan caps a video file at about 100 MB
 private const val IA_MIN_MS = 20 * 60_000L
-private const val IA_MIN_BYTES = 500L * 1024 * 1024
 
 private fun srcSize(ctx: Context, uri: Uri): Long = try {
     ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
@@ -401,9 +400,9 @@ object UploadJobs {
     private val gate = kotlinx.coroutines.sync.Semaphore(1)   // one video at a time (weak phones)
     private fun toast(c: Context, m: String) { android.widget.Toast.makeText(c, m, android.widget.Toast.LENGTH_LONG).show() }
 
-    private class Job(val src: Uri, val title: String, val desc: String, val meta: Meta, val big: Boolean, val onPub: suspend () -> Unit)
+    private class Job(val src: Uri, val title: String, val desc: String, val meta: Meta, val allowPublicArchive: Boolean, val onPub: suspend () -> Unit)
     private var lastJob: Job? = null
-    fun retry(ctx: Context) { val j = lastJob ?: return; start(ctx, j.src, j.title, j.desc, j.meta, j.big, j.onPub) }
+    fun retry(ctx: Context) { val j = lastJob ?: return; start(ctx, j.src, j.title, j.desc, j.meta, j.allowPublicArchive, j.onPub) }
     fun clearNotice() {
         if (pending == 0 && (stage == UploadStage.DONE || stage == UploadStage.FAILED)) {
             stage = UploadStage.IDLE
@@ -439,8 +438,8 @@ object UploadJobs {
         } catch (_: Exception) { }
     }
 
-    fun start(ctx: Context, src: Uri, title: String, desc: String, meta: Meta, bigSrc: Boolean, onPublished: suspend () -> Unit) {
-        lastJob = Job(src, title, desc, meta, bigSrc, onPublished)
+    fun start(ctx: Context, src: Uri, title: String, desc: String, meta: Meta, allowPublicArchive: Boolean, onPublished: suspend () -> Unit) {
+        lastJob = Job(src, title, desc, meta, allowPublicArchive, onPublished)
         lastError = null
         canRetryLast = false
         activeTitle = title.ifBlank { "مقطع جديد" }
@@ -453,11 +452,11 @@ object UploadJobs {
         UploadService.start(ctx.applicationContext)
         scope.launch {
             gate.acquire()
-            try { run(ctx, src, title, desc, meta, bigSrc, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending--; if (stage != UploadStage.DONE) pct = -1 else pct = 100 }
+            try { run(ctx, src, title, desc, meta, allowPublicArchive, onPublished) } catch (e: Exception) { status = ""; fail(ctx, "تعذر نشر الفيديو، حاول مرة ثانية") } finally { gate.release(); pending--; if (stage != UploadStage.DONE) pct = -1 else pct = 100 }
         }
     }
 
-    private suspend fun run(ctx: Context, src: Uri, title0: String, desc0: String, meta: Meta, bigSrc: Boolean, onPublished: suspend () -> Unit) {
+    private suspend fun run(ctx: Context, src: Uri, title0: String, desc0: String, meta: Meta, allowPublicArchive: Boolean, onPublished: suspend () -> Unit) {
         var title = title0; var desc = desc0
         val out = File(ctx.cacheDir, "upload_" + System.currentTimeMillis() + ".mp4")
         stage = UploadStage.COMPRESSING
@@ -486,7 +485,6 @@ object UploadJobs {
             out.delete(); status = ""
             fail(ctx, "هذا المقطع يخالف قواعد المحتوى ولا يمكن نشره", false); return
         }
-        val useArchive = bigSrc || out.length() > IA_MAX_CLOUDINARY
         var r: JSONObject? = null
         var iaId: String? = null
         stage = UploadStage.UPLOADING
@@ -498,19 +496,13 @@ object UploadJobs {
             if (out.length() > 700L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "حجم الفيديو أكبر من المسموح"); return }
             vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
-        } else if (useArchive) {
+        } else if (allowPublicArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
             iaId = uploadArchive(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
             r = uploadCloudinary(out) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
-            if (r == null) {
-                // Cloudinary is down, over its limit or out of transfer: publish through archive.org instead
-                status = "المرحلة ٤ من ٥"
-                val om2 = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-                iaId = uploadArchive(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
-                if (iaId != null) r = JSONObject().put("width", om2.w).put("height", om2.h).put("duration", om2.durMs / 1000.0).put("bytes", out.length())
-            }
+
         }
         val iaThumb = if (iaId != null || vcdnId != null) uploadThumb(out) else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
@@ -640,7 +632,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(-1f) }
     var askArchive by remember { mutableStateOf(false) }
-    var archiveOk by remember { mutableStateOf(false) }
+    var archiveApprovedUri by remember { mutableStateOf<Uri?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) {
             uri = it
@@ -958,26 +950,25 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                 if (progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.width(200.dp)) else LinearProgressIndicator(Modifier.width(200.dp))
             }
         }
-        if (askArchive) AlertDialog(
+        if (askArchive && uri != null) AlertDialog(
             onDismissRequest = { askArchive = false },
-            title = { Text("فيديو كبير", fontFamily = Cairo) },
-            text = { Text("الفيديوهات الأطول من 20 دقيقة أو الأكبر من 500 ميجا بتتنشر علنًا على موقع خارجي، ومش سهل تخليها خاصة أو تمسحها بعد كده. متأكد إنك عايز تكمل؟", fontFamily = Tajawal) },
-            confirmButton = { TextButton(onClick = { askArchive = false; archiveOk = true }) { Text("متابعة", fontFamily = Cairo) } },
+            title = { Text("نشر على موقع خارجي", fontFamily = Cairo) },
+            text = { Text("سيكون هذا الفيديو علنياً على موقع خارجي. يمكن لأي شخص مشاهدته هناك، وقد لا يمكنك جعله خاصاً أو حذفه لاحقاً. هل توافق على رفع هذا الفيديو هناك؟", fontFamily = Tajawal) },
+            confirmButton = { TextButton(onClick = { askArchive = false; archiveApprovedUri = uri }) { Text("أوافق على النشر العلني", fontFamily = Cairo) } },
             dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء", fontFamily = Cairo) } }
         )
-        var startTick by remember { mutableStateOf(0) }
-        LaunchedEffect(archiveOk) { if (archiveOk) { startTick++ } }
         val go: () -> Unit = {
-            val src = uri!!; val tTitle = title.trim(); val tDesc = desc.trim(); busy = true
+            val src = checkNotNull(uri); val tTitle = title.trim(); val tDesc = desc.trim(); busy = true
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             scope.launch {
                 try {
                     status = "جارٍ التحقق من الفيديو..."
                     val meta = withContext(Dispatchers.IO) { readMeta(ctx, src) }
-                    val bigSrc = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MIN_BYTES)
-                    if (bigSrc && !archiveOk) { busy = false; status = ""; askArchive = true; return@launch }
-                    archiveOk = false
-                    UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, bigSrc) { Feed.load(); onDone() }
+                    val needsArchive = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MAX_CLOUDINARY)
+                    if (needsArchive && archiveApprovedUri != src) { busy = false; status = ""; askArchive = true; return@launch }
+                    val allowPublicArchive = needsArchive && archiveApprovedUri == src
+                    archiveApprovedUri = null
+                    UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, allowPublicArchive) { Feed.load(); onDone() }
                     title = ""; desc = ""; uri = null
                     status = "تم النشر في الخلفية! جارٍ تجهيز ورفع المقطع..."
                     android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
@@ -985,13 +976,13 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                 busy = false
             }
         }
-        LaunchedEffect(startTick) { if (startTick > 0 && uri != null && !busy) go() }
+        LaunchedEffect(archiveApprovedUri) { if (archiveApprovedUri != null && archiveApprovedUri == uri && !busy) go() }
 
         Button(
             enabled = uri != null && !busy,
             modifier = Modifier.fillMaxWidth().height(54.dp).testTag("upload_publish_button"),
             shape = RoundedCornerShape(16.dp),
-            onClick = { archiveOk = false; go() }
+            onClick = { archiveApprovedUri = null; go() }
         ) {
             Icon(Icons.Filled.CloudUpload, null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
