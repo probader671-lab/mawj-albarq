@@ -190,7 +190,7 @@ fun AppRoot(prefs: ThemePrefs) {
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        if (UploadJobs.stage == UploadStage.UPLOADING && UploadJobs.pct in 0..100) {
+                                        if (UploadJobs.stage != UploadStage.DONE && UploadJobs.stage != UploadStage.FAILED && UploadJobs.pct in 0..100) {
                                             Text(
                                                 "${UploadJobs.pct}%",
                                                 color = MaterialTheme.colorScheme.primary,
@@ -200,7 +200,7 @@ fun AppRoot(prefs: ThemePrefs) {
                                             )
                                         }
                                     }
-                                    if (UploadJobs.stage == UploadStage.UPLOADING && UploadJobs.pct in 0..100) {
+                                    if (UploadJobs.stage != UploadStage.DONE && UploadJobs.stage != UploadStage.FAILED && UploadJobs.pct in 0..100) {
                                         LinearProgressIndicator(
                                             progress = { (UploadJobs.pct / 100f).coerceIn(0f, 1f) },
                                             modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
