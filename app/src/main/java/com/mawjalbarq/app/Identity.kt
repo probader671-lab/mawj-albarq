@@ -155,7 +155,7 @@ fun SettingsSheet(prefs: ThemePrefs, onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("وضع التجربة (vcdn)", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
+                    Text("وضع التجربة", color = Ink, fontSize = 15.sp, fontFamily = Cairo)
                     Text(if (VcdnMode.on) "مفعّل: يظهر ويُنشر فقط محتوى هذا الوضع" else "مغلق: التطبيق يعمل بشكل عادي", color = Color(0xFF8A8F9C), fontSize = 12.sp, fontFamily = Tajawal)
                 }
                 androidx.compose.material3.Switch(
