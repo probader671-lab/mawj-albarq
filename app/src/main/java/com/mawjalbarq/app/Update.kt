@@ -72,6 +72,8 @@ object UpdateState {
     val latestState = mutableIntStateOf(0)
     var skipped by mutableStateOf(false)
     var fails by mutableIntStateOf(0)
+    /** True while the forced update page is up: the app behind it is not composed, so nothing plays sound. */
+    val blocking: Boolean get() = latestState.intValue > BuildConfig.VERSION_CODE && !skipped
 }
 
 /** Small line for the profile page: current version, and an update button when a newer one is published. */
