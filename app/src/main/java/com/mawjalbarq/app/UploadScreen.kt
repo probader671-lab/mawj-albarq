@@ -426,6 +426,7 @@ object UploadJobs {
         var vcdnId: String? = null
         if (VcdnMode.on) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
+            if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "في وضع التجربة أقل مدة للفيديو 6 ثواني (الفيديوهات القصيرة جداً لا تعمل على vcdn)", false); return }
             if (out.length() > 100L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"); return }
             vcdnId = uploadVcdn(out, title) { p -> pct = (p * 100).toInt().coerceIn(0, 100); status = "جارٍ رفع الفيديو... $pct%" }
             if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
