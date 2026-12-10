@@ -136,7 +136,6 @@ private fun WatchFeedVideoCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Filled.AutoAwesome, null, tint = Color.Black, modifier = Modifier.size(12.dp))
                     Text("مميز • HD", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
                 }
             }
@@ -235,7 +234,7 @@ object HomePrefs {
         wideMode = !wideMode
         sp?.edit()?.putBoolean("wide_only_mode", wideMode)?.apply()
     }
-    fun modeLabel(): String = if (wideMode) "الوضع العريض (الفيديوهات العريضة)" else "عرض الفيديوهات الأخرى"
+    fun modeLabel(): String = if (wideMode) "عرض القائمة (الفيديوهات الأفقية)" else "عرض الفيديوهات الأخرى"
 }
 
 @Composable
@@ -418,23 +417,6 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(primaryCol.copy(alpha = 0.18f))
-                                .border(0.8.dp, primaryCol.copy(alpha = 0.45f), RoundedCornerShape(50))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                if (wideMode) "العريض" else "العمودي",
-                                color = primaryCol,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = Cairo,
-                                maxLines = 1
-                            )
-                        }
                     }
                     BadgedBox(badge = { if (Notifs.unread > 0) Badge { Text(Notifs.unread.toString()) } }) {
                         RoundBtn(Icons.Filled.Notifications, "الإشعارات", 36, secondaryCol, secondaryCol, onClick = onNotifs)
@@ -669,7 +651,7 @@ fun HomeScreen(
                                         Feed.error -> "تعذر تحميل الفيديوهات"
                                         q.isNotBlank() -> "لا توجد نتائج مطابقة لبحثك"
                                         Feed.videos.isEmpty() -> "ابدأ بأول فيديو على موج البرق"
-                                        wideMode -> "لا توجد فيديوهات عريضة حالياً"
+                                        wideMode -> "لا توجد فيديوهات أفقية حالياً"
                                         else -> "لا توجد فيديوهات عمودية حالياً"
                                     },
                                     color = WatchTextMain,
@@ -747,7 +729,7 @@ fun HomeScreen(
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text(
-                                                    if (wideMode) "الفيديوهات الأخرى" else "الفيديوهات العريضة",
+                                                    if (wideMode) "الفيديوهات الأخرى" else "الفيديوهات الأفقية",
                                                     color = primaryCol,
                                                     fontFamily = Cairo,
                                                     fontSize = 13.sp
