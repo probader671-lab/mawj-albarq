@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Public
@@ -69,7 +69,7 @@ enum class BannerPreset(
         assetPath = "banners/banner_cyber_mawj.html",
         title = "موج البرق الرقمي",
         colors = listOf(Color(0xFF020205), Color(0xFF083344), Color(0xFF00E5FF)),
-        icon = Icons.Filled.AutoAwesome
+        icon = Icons.Filled.Bolt
     ),
     SPACE(
         id = "space",
