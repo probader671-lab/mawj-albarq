@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.*
@@ -241,7 +241,7 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Filled.AddCircle, null, tint = Color.White, modifier = Modifier.size(20.dp))
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
@@ -428,7 +428,7 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Filled.AutoAwesome,
+                                Icons.Filled.AddCircle,
                                 null,
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(24.dp)
