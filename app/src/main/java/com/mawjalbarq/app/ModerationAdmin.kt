@@ -115,13 +115,13 @@ fun ModerationQueueScreen(onBack: () -> Unit) {
 
 data class ReportItem(
     val id: String, val type: String, val targetId: String, val reason: String,
-    val details: String, val at: String, val title: String
+    val details: String, val at: String, val title: String, val reportHidden: Boolean
 )
 
 /** Admin-only inbox of user reports. Server side: the reports table is readable and editable by admins only (RLS is_admin()). */
 object ReportsAdmin {
     suspend fun load(): List<ReportItem>? {
-        val (c, t) = api("GET", "/rest/v1/reports?status=eq.open&select=id,target_type,target_id,reason,details,created_at&order=created_at.desc&limit=100")
+        val (c, t) = api("GET", "/rest/v1/reports?status=in.(open,resolved)&select=id,status,target_type,target_id,reason,details,created_at&order=created_at.desc&limit=100")
         if (c != 200) return null
         return try {
             val a = JSONArray(t)
@@ -129,14 +129,16 @@ object ReportsAdmin {
             val vids = raw.filter { it.optString("target_type") == "video" }.map { it.optString("target_id") }.distinct()
                 .filter { it.matches(Regex("[0-9a-fA-F-]{36}")) }
             val titles = HashMap<String, String>()
+            val hidden = HashSet<String>()
             if (vids.isNotEmpty()) {
-                val (vc, vt) = api("GET", "/rest/v1/videos?id=in.(${vids.joinToString(",")})&select=id,title")
-                if (vc == 200) try { val va = JSONArray(vt); for (i in 0 until va.length()) { val o = va.getJSONObject(i); titles[o.getString("id")] = o.optString("title") } } catch (_: Exception) {}
+                val (vc, vt) = api("GET", "/rest/v1/videos?id=in.(${vids.joinToString(",")})&select=id,title,ban_reason,ban_status")
+                if (vc == 200) try { val va = JSONArray(vt); for (i in 0 until va.length()) { val o = va.getJSONObject(i); titles[o.getString("id")] = o.optString("title"); if (o.optString("ban_reason") == "report_hide" && o.optString("ban_status") in setOf("temporary", "permanent")) hidden.add(o.getString("id")) } } catch (_: Exception) {}
             }
-            raw.map {
+            raw.filter { it.optString("status") == "open" ||
+                (it.optString("target_type") == "video" && it.optString("target_id") in hidden) }.map {
                 ReportItem(it.getString("id"), it.optString("target_type"), it.optString("target_id"), it.optString("reason"),
                     if (it.isNull("details")) "" else it.optString("details"), it.optString("created_at").take(16).replace('T', ' '),
-                    titles[it.optString("target_id")].orEmpty())
+                    titles[it.optString("target_id")].orEmpty(), it.optString("target_type") == "video" && it.optString("target_id") in hidden)
             }
         } catch (_: Exception) { null }
     }
@@ -186,7 +188,7 @@ fun ReportsInboxScreen(onBack: () -> Unit) {
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E)),
                                 onClick = { confirm = r },
                                 modifier = Modifier.weight(1f)
-                            ) { Text(if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) }
+                            ) { Text(if (r.reportHidden) "إلغاء حظر الفيديو" else if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) }
                             OutlinedButton(
                                 enabled = !busy,
                                 onClick = { busy = true; scope.launch { ReportsAdmin.setStatus(r.id, "dismissed"); busy = false; reload() } },
@@ -199,17 +201,35 @@ fun ReportsInboxScreen(onBack: () -> Unit) {
         }
     }
     confirm?.let { r ->
+        var days by remember(r.id) { mutableIntStateOf(7) }
+        var actionFailed by remember(r.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) },
-            text = { Text(if (r.type == "video") "إخفاء هذا الفيديو من التطبيق؟" else "حذف هذا التعليق؟", fontFamily = Cairo) },
+            title = { Text(if (r.reportHidden) "إلغاء حظر الفيديو" else if (r.type == "video") "إخفاء الفيديو" else "حذف التعليق", fontFamily = Cairo) },
+            text = {
+                Column {
+                    if (r.type == "video" && !r.reportHidden) {
+                        Text("اختر مدة إخفاء الفيديو. لن يُحذف المقطع.", fontFamily = Cairo)
+                        listOf(1 to "يوم", 3 to "٣ أيام", 7 to "أسبوع", 15 to "١٥ يوماً", 30 to "٣٠ يوماً", 0 to "حتى يرفعه الأدمن").forEach { (d, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = days == d, onClick = { days = d })
+                                Text(label, fontFamily = Cairo)
+                            }
+                        }
+                    } else Text(if (r.reportHidden) "إلغاء الحظر عن الفيديو؟" else "حذف هذا التعليق؟", fontFamily = Cairo)
+                    if (actionFailed) Text("تعذر تنفيذ الإجراء", color = MaterialTheme.colorScheme.error, fontFamily = Cairo)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    confirm = null; busy = true
+                TextButton(enabled = !busy, onClick = {
+                    busy = true; actionFailed = false
                     scope.launch {
-                        val ok = if (r.type == "video") AdminApi.removeVideo(r.targetId, "report") else AdminApi.deleteComment(r.targetId)
-                        if (ok) ReportsAdmin.setStatus(r.id, "resolved")
-                        busy = false; reload()
+                        val ok = if (r.type == "video") AdminApi.setReportVideoVisibility(r.targetId, !r.reportHidden, r.reason, days) else AdminApi.deleteComment(r.targetId)
+                        if (ok) {
+                            ReportsAdmin.setStatus(r.id, "resolved")
+                            confirm = null; reload()
+                        } else actionFailed = true
+                        busy = false
                     }
                 }) { Text("تأكيد", fontFamily = Cairo) }
             },
