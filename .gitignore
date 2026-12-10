@@ -3,3 +3,8 @@ build/
 *.apk
 local.properties
 .env
+
+# Signing keys and local credential notes: never commit these
+*.keystore
+*.jks
+.cloudinary-notes

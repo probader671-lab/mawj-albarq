@@ -19,8 +19,12 @@ android {
     }
     signingConfigs {
         create("fixed") {
-            storeFile = rootProject.file("release.keystore"); storePassword = "mawjalbarq2026"
-            keyAlias = "mawj"; keyPassword = "mawjalbarq2026"
+            // The keystore file is not in the repository: CI restores it from the RELEASE_KEYSTORE_BASE64 secret.
+            // The passwords come from the RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD secrets, never from this file.
+            storeFile = rootProject.file("release.keystore")
+            storePassword = System.getenv("RELEASE_STORE_PASSWORD")
+            keyAlias = "mawj"
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
         }
         create("debugConfig") {
             storeFile = file("${rootDir}/debug.keystore")
