@@ -178,8 +178,8 @@ suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): Str
     lastVcdnErr = null
     try {
         val total = f.length()
-        if (total <= 0 || total > 100L * 1024 * 1024) {
-            lastVcdnErr = "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"
+        if (total <= 0 || total > 700L * 1024 * 1024) {
+            lastVcdnErr = "حجم الفيديو أكبر من المسموح"
             return@withContext null
         }
         val vcdnKey = BuildConfig.VCDN_API_KEY.trim()
@@ -225,7 +225,18 @@ suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): Str
         }
         if (sent != total) return@withContext null
         val done = call("complete", JSONObject().put("uploadId", uid).toString().toRequestBody("application/json".toMediaType())) ?: return@withContext null
-        if (done.optString("status") != "ready") return@withContext null
+        if (done.optString("status") != "ready") {
+            // Big files take longer to process on vcdn: wait up to 25 minutes
+            var ok = false
+            for (i in 0 until 300) {
+                Thread.sleep(5000)
+                val st = call("status", JSONObject().put("videoId", vid).toString().toRequestBody("application/json".toMediaType())) ?: continue
+                val v = st.optString("status")
+                if (v == "ready") { ok = true; break }
+                if (v == "failed" || v == "error") break
+            }
+            if (!ok) return@withContext null
+        }
         vid
     } catch (e: Exception) { null }
 }
@@ -486,7 +497,7 @@ object UploadJobs {
         if (VcdnMode.on) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
             if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "في وضع التجربة أقل مدة للفيديو 6 ثواني (الفيديوهات القصيرة جداً لا تعمل على vcdn)", false); return }
-            if (out.length() > 100L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "في وضع التجربة الحد الأقصى للفيديو 100 ميجابايت"); return }
+            if (out.length() > 700L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "حجم الفيديو أكبر من المسموح"); return }
             vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
             if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else if (useArchive) {
