@@ -805,6 +805,23 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             }
         }
 
+        if (VcdnMode.on) {
+            OutlinedButton(
+                onClick = {
+                    try {
+                        val f = File(ctx.cacheDir, "sample_test_" + System.currentTimeMillis() + ".mp4")
+                        ctx.assets.open("sample_test.mp4").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                        uri = Uri.fromFile(f)
+                        if (title.isBlank()) title = "مقطع تجريبي"
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(ctx, "تعذر تجهيز المقطع التجريبي", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().testTag("upload_sample_clip")
+            ) { Text("مقطع تجريبي جاهز (٢٥ ثانية) - وضع التجربة") }
+        }
+
         // Metadata fields container
         Surface(
             modifier = Modifier.fillMaxWidth(),
