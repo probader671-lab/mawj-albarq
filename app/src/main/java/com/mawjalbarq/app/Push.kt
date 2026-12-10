@@ -189,6 +189,7 @@ suspend fun showPhoneNotification(ctx: Context, id: String, type: String, actorI
 class PushWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        if (!TermsOfUse.accepted(ctx)) return Result.success()
         App.init(ctx)
         val u = App.userId ?: return Result.success()
         if (Fg.on) return Result.success()
