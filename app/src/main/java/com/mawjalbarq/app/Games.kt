@@ -142,7 +142,7 @@ private fun slide(row: List<Int>): Pair<List<Int>, Int> {
 
 // ---------- Memory ----------
 @Composable fun MemoryGame() {
-    val icons = listOf("🍎", "🚀", "⚽", "🎵", "🐱", "🌙", "🍕", "⭐")
+    val icons = listOf("🍎", "🚀", "⚽", "🎵", "🐱", "🌙", "🍕", "🍉")
     var cards by remember { mutableStateOf((icons + icons).shuffled()) }
     var open by remember { mutableStateOf(listOf<Int>()) }
     var done by remember { mutableStateOf(setOf<Int>()) }
