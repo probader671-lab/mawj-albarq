@@ -95,6 +95,18 @@ fun AppRoot(prefs: ThemePrefs) {
             val isWide = maxWidth >= 600.dp
             val clipsActive = sel == 1 && !suggestions && !notifs && !games && Feed.activeVideo == null
             SideEffect { Ui.inClips = clipsActive }
+            // Android's secure window blocks standard screenshots and screen recording during playback.
+            val protectVideo = !UpdateState.blocking && (clipsActive || Feed.activeVideo != null)
+            val videoWindow = remember(appCtx) {
+                generateSequence(appCtx) { (it as? android.content.ContextWrapper)?.baseContext }
+                    .filterIsInstance<android.app.Activity>().firstOrNull()?.window
+            }
+            DisposableEffect(videoWindow, protectVideo) {
+                if (protectVideo) videoWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose {
+                    if (protectVideo) videoWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
             val showNav = Ui.barVisible && !(sel == 1 && Ui.deep) && !suggestions && !notifs && !games && Feed.activeVideo == null
             val visited = remember { mutableStateListOf(sel) }
             if (sel !in visited) visited.add(sel)
