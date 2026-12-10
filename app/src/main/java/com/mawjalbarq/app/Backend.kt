@@ -48,6 +48,11 @@ object App {
             if (aid.isNotBlank()) deviceHash = java.security.MessageDigest.getInstance("SHA-256").digest(("mawj-v1:" + aid).toByteArray()).joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {}
         sp = ctx.getSharedPreferences("session", Context.MODE_PRIVATE)
+        // Retire only sessions created by the old guest-login button. Real sessions stay signed in.
+        if (sp.getBoolean("demo", false) || sp.getString("u", null) == DEMO_USER_ID) {
+            sp.edit().remove("t").remove("r").remove("u").remove("e").remove("n")
+                .remove("bio").remove("av").remove("ban").remove("pid").remove("demo").apply()
+        }
         token = sp.getString("t", null); refresh = sp.getString("r", null); userId = sp.getString("u", null)
         email = sp.getString("e", "") ?: ""; name = sp.getString("n", "") ?: ""; bio = sp.getString("bio", "") ?: ""
         avatar = sp.getString("av", null); banner = sp.getString("ban", null); publicId = sp.getString("pid", "") ?: ""
@@ -142,19 +147,6 @@ suspend fun registerDevice(): Boolean {
     val (c, t) = api("POST", "/rest/v1/rpc/register_device",
         JSONObject().put("p_hash", App.deviceHash).put("p_model", android.os.Build.MODEL ?: "").put("p_os", "Android " + android.os.Build.VERSION.RELEASE).toString())
     return c == 200 && t.trim() == "true"
-}
-
-suspend fun signInDemo() {
-    App.isDemo = true
-    App.token = "demo-session-token"
-    App.refresh = null
-    App.userId = App.DEMO_USER_ID
-    App.email = "demo@mawjalbarq.app"
-    App.name = "حساب تجريبي"
-    App.bio = "حساب تجربة لاستكشاف منصة موج البرق"
-    App.publicId = "DEMO-2026"
-    App.save()
-    afterLogin()
 }
 
 suspend fun signIn(email: String, pass: String): String? {
