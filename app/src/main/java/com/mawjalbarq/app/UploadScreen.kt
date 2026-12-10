@@ -173,7 +173,7 @@ suspend fun uploadArchive(f: File, title: String, onProgress: (Float) -> Unit): 
 
 private var lastVcdnErr: String? = null
 
-/** Test mode: upload to vcdn.me through the vcdn-upload Edge Function. Forwards BuildConfig.VCDN_API_KEY when set in Secrets. Returns the video id, or null. */
+/** Test mode: upload to vcdn.me through the vcdn-upload Edge Function. The provider key stays in the server function. Returns the video id, or null. */
 suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): String? = withContext(Dispatchers.IO) {
     lastVcdnErr = null
     try {
@@ -182,12 +182,10 @@ suspend fun uploadVcdn(f: File, title: String, onProgress: (Float) -> Unit): Str
             lastVcdnErr = "حجم الفيديو أكبر من المسموح"
             return@withContext null
         }
-        val vcdnKey = BuildConfig.VCDN_API_KEY.trim()
         val client = http.newBuilder().writeTimeout(5, java.util.concurrent.TimeUnit.MINUTES).readTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
         fun call(action: String, body: okhttp3.RequestBody, uploadId: String? = null): JSONObject? {
             val b = Request.Builder().url(Cfg.URL + "/functions/v1/vcdn-upload?a=" + action).post(body)
                 .header("apikey", Cfg.ANON).header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
-            if (vcdnKey.isNotEmpty()) b.header("x-vcdn-key", vcdnKey)
             if (uploadId != null) b.header("x-upload-id", uploadId)
             repeat(3) { n ->
                 try {
@@ -543,12 +541,10 @@ object UploadJobs {
         if (c !in 200..299 && vcdnId != null) {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val vcdnKey = BuildConfig.VCDN_API_KEY.trim()
                     val delReq = Request.Builder()
                         .url(Cfg.URL + "/functions/v1/vcdn-upload?a=delete")
                         .header("apikey", Cfg.ANON)
                         .header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
-                        .apply { if (vcdnKey.isNotEmpty()) header("x-vcdn-key", vcdnKey) }
                         .post(JSONObject().put("videoId", vcdnId).toString().toRequestBody("application/json".toMediaType()))
                         .build()
                     http.newCall(delReq).execute().close()
