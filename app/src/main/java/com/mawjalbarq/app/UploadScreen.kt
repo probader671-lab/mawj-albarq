@@ -878,7 +878,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
                 try {
                     status = "جارٍ التحقق من الفيديو..."
                     val meta = withContext(Dispatchers.IO) { readMeta(ctx, src) }
-                    val bigSrc = meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MIN_BYTES
+                    val bigSrc = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MIN_BYTES)
                     if (bigSrc && !archiveOk) { busy = false; status = ""; askArchive = true; return@launch }
                     archiveOk = false
                     UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, bigSrc) { Feed.load(); onDone() }
