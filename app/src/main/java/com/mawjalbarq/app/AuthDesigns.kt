@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Email
@@ -134,22 +133,6 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
         }
     }
 
-    fun demoLogin() {
-        if (form.busy) return
-        form.busy = true
-        form.error = null
-        scope.launch {
-            try {
-                signInDemo()
-                Toast.makeText(ctx, "تم تسجيل الدخول بحساب التجربة ✓", Toast.LENGTH_SHORT).show()
-            } catch (_: Exception) {
-                form.error = "تعذر تفعيل حساب التجربة"
-            } finally {
-                form.busy = false
-            }
-        }
-    }
-
     Box(Modifier.fillMaxSize()) {
         when (design) {
             AuthDesign.ORBS_FLIP -> OrbsBackdrop(Modifier.fillMaxSize())
@@ -226,10 +209,10 @@ fun AuthPortalScreen(prefs: ThemePrefs, onSuggestions: () -> Unit) {
 
             Box(Modifier.fillMaxWidth().widthIn(max = 430.dp)) {
                 when (design) {
-                    AuthDesign.ORBS_FLIP -> OrbsFlipCard(form, ::submit, ::demoLogin)
-                    AuthDesign.PURPLE_SLIDE -> PurpleSlideCard(form, ::submit, ::demoLogin)
-                    AuthDesign.MATRIX -> MatrixAuthCard(form, ::submit, ::demoLogin)
-                    AuthDesign.RETRO_CYBER -> RetroCyberCard(form, ::submit, ::demoLogin)
+                    AuthDesign.ORBS_FLIP -> OrbsFlipCard(form, ::submit)
+                    AuthDesign.PURPLE_SLIDE -> PurpleSlideCard(form, ::submit)
+                    AuthDesign.MATRIX -> MatrixAuthCard(form, ::submit)
+                    AuthDesign.RETRO_CYBER -> RetroCyberCard(form, ::submit)
                 }
             }
 
@@ -371,7 +354,7 @@ private fun OrbsBackdrop(modifier: Modifier) {
 }
 
 @Composable
-private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin: () -> Unit) {
+private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     val flipDeg by animateFloatAsState(
         targetValue = if (form.isSignup) 180f else 0f,
         animationSpec = tween(650),
@@ -506,16 +489,6 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin
 
             OrDivider(Color(0x24FFFFFF), Color(0x99FFFFFF))
             GoogleWhiteButton()
-            DemoLoginButton(
-                busy = form.busy,
-                bg = Color(0x264FACFE),
-                border = Color(0x804FACFE),
-                textColor = Color.White,
-                accent = Color(0xFF4FACFE),
-                badgeBg = Color(0x334FACFE),
-                badgeFg = Color(0xFF93C5FD),
-                onClick = onDemoLogin
-            )
 
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -536,7 +509,7 @@ private fun OrbsFlipCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin
 /* ==================== DESIGN 2: PURPLE SLIDE CARD (login2.html) ==================== */
 
 @Composable
-private fun PurpleSlideCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin: () -> Unit) {
+private fun PurpleSlideCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -637,16 +610,6 @@ private fun PurpleSlideCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLo
 
             OrDivider(Color(0xFFE0E0E0), Color(0xFF888888))
             GoogleWhiteButton(border = Color(0xFFDDDDDD))
-            DemoLoginButton(
-                busy = form.busy,
-                bg = Color(0xFFF3F0FA),
-                border = Color(0x66573B8A),
-                textColor = Color(0xFF4C2F80),
-                accent = Color(0xFF573B8A),
-                badgeBg = Color(0xFFE9E2F8),
-                badgeFg = Color(0xFF573B8A),
-                onClick = onDemoLogin
-            )
         }
     }
 }
@@ -686,7 +649,7 @@ private fun MatrixRainBackdrop(modifier: Modifier) {
 }
 
 @Composable
-private fun MatrixAuthCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin: () -> Unit) {
+private fun MatrixAuthCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     val tr = rememberInfiniteTransition(label = "mPulse")
     val pulse by tr.animateFloat(0.92f, 1.08f, infiniteRepeatable(tween(1300), RepeatMode.Reverse), label = "p")
     val neonGreen = Color(0xFF00FF00)
@@ -769,16 +732,6 @@ private fun MatrixAuthCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLog
 
         OrDivider(Color(0x3300FF00), Color(0x8800FF00))
         GoogleWhiteButton()
-        DemoLoginButton(
-            busy = form.busy,
-            bg = Color(0x1A00FF00),
-            border = Color(0x8000FF00),
-            textColor = Color(0xFF00FF00),
-            accent = Color(0xFF00FF00),
-            badgeBg = Color(0x3300FF00),
-            badgeFg = Color(0xFF00FF00),
-            onClick = onDemoLogin
-        )
     }
 }
 
@@ -810,7 +763,7 @@ private fun RetroCyberBackdrop(modifier: Modifier) {
 }
 
 @Composable
-private fun RetroCyberCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLogin: () -> Unit) {
+private fun RetroCyberCard(form: AuthFormHolder, onSubmit: () -> Unit) {
     val cyan = Color(0xFF00FFFF)
     val magenta = Color(0xFFFF00FF)
     Column(
@@ -907,16 +860,6 @@ private fun RetroCyberCard(form: AuthFormHolder, onSubmit: () -> Unit, onDemoLog
 
         OrDivider(Color(0x33FFFFFF), Color(0x88FFFFFF))
         GoogleWhiteButton()
-        DemoLoginButton(
-            busy = form.busy,
-            bg = Color(0x2200FFFF),
-            border = Color(0x8800FFFF),
-            textColor = Color.White,
-            accent = Color(0xFF00FFFF),
-            badgeBg = Color(0x3300FFFF),
-            badgeFg = Color(0xFF00FFFF),
-            onClick = onDemoLogin
-        )
     }
 }
 
@@ -1243,58 +1186,6 @@ private fun GoogleWhiteButton(border: Color = Color.Transparent) {
         }
     }
 }
-
-@Composable
-private fun DemoLoginButton(
-    busy: Boolean,
-    bg: Color,
-    border: Color,
-    textColor: Color,
-    accent: Color,
-    badgeBg: Color,
-    badgeFg: Color,
-    onClick: () -> Unit
-) {
-    Spacer(Modifier.height(10.dp))
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(14.dp))
-            .clickable(enabled = !busy, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag("auth_demo_button"),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            Text(
-                "الدخول بحساب تجربة",
-                color = textColor,
-                fontFamily = Cairo,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp
-            )
-            Text(
-                "دخول فوري",
-                color = badgeFg,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = Cairo,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(badgeBg)
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
-        }
-    }
-}
-
 
 @Composable
 private fun AvatarPickerField(form: AuthFormHolder) {
