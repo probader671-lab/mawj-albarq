@@ -1,13 +1,18 @@
 package com.mawjalbarq.app
 
+import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,158 +21,225 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val SplashNightTop = Color(0xFF091226)
+private val SplashNightMid = Color(0xFF122143)
+private val SplashNightBot = Color(0xFF0A1428)
+private val SplashAmber = Color(0xFFFF7A1A)
+private val SplashEmerald = Color(0xFF10B981)
+private val SplashSky = Color(0xFF2EA8FF)
+private const val GREETING_TEXT = "أهلاً بك في موج البرق"
 
 @Composable
 fun SplashScreen(onDone: () -> Unit) {
-    val enter = remember { Animatable(0f) }
-    val tr = rememberInfiniteTransition(label = "splashGlow")
-    val pulse by tr.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "pulse"
-    )
-    val sweep by tr.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "sweep"
+    val view = LocalView.current
+    val logoScale = remember { Animatable(0.6f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val liftProgress = remember { Animatable(0f) }
+    var showWordmark by remember { mutableStateOf(false) }
+    var showTypingRow by remember { mutableStateOf(false) }
+    var typedCount by rememberIntStateOfCompat()
+
+    val cursorTr = rememberInfiniteTransition(label = "typeCursor")
+    val cursorAlpha by cursorTr.animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(380), RepeatMode.Reverse),
+        label = "cursorBlink"
     )
 
+    SideEffect { Ui.inClips = false }
+
+    DisposableEffect(view) {
+        val window = (view.context as? Activity)?.window
+        val ctrl = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevLight = ctrl?.isAppearanceLightStatusBars
+        val prevNav = ctrl?.isAppearanceLightNavigationBars
+        ctrl?.isAppearanceLightStatusBars = false
+        ctrl?.isAppearanceLightNavigationBars = false
+        onDispose {
+            if (prevLight != null) ctrl.isAppearanceLightStatusBars = prevLight
+            if (prevNav != null) ctrl.isAppearanceLightNavigationBars = prevNav
+        }
+    }
+
     LaunchedEffect(Unit) {
-        enter.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
-        delay(220)
+        launch { logoAlpha.animateTo(1f, tween(280)) }
+        logoScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+        delay(100)
+        showWordmark = true
+        delay(520)
+
+        // Slide logo + wordmark gently upward and start typing the welcome greeting
+        showTypingRow = true
+        liftProgress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+
+        for (i in 1..GREETING_TEXT.length) {
+            typedCount = i
+            delay(46)
+        }
+        delay(420)
         onDone()
     }
 
-    val p = enter.value
-    val orange = Color(0xFFFF7A1A)
-    val green = Color(0xFF10B981)
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF060A10), Color(0xFF0B1420), Color(0xFF070C12))
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(orange.copy(alpha = 0.22f * p), Color.Transparent),
-                    center = Offset(size.width * 0.22f, size.height * 0.24f),
-                    radius = size.width * 0.65f
-                ),
-                radius = size.width * 0.65f,
-                center = Offset(size.width * 0.22f, size.height * 0.24f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(green.copy(alpha = 0.22f * p), Color.Transparent),
-                    center = Offset(size.width * 0.78f, size.height * 0.74f),
-                    radius = size.width * 0.68f
-                ),
-                radius = size.width * 0.68f,
-                center = Offset(size.width * 0.78f, size.height * 0.74f)
-            )
-            drawCircle(
-                brush = Brush.sweepGradient(listOf(orange.copy(alpha = 0.55f), green.copy(alpha = 0.55f), orange.copy(alpha = 0.55f))),
-                radius = 96.dp.toPx() * pulse,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
-                alpha = 0.45f * p
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp)
-        ) {
-            Box(
-                Modifier
-                    .size(152.dp)
-                    .scale((0.72f + 0.28f * p) * pulse)
-                    .alpha(p)
-                    .clip(CircleShape)
-                    .background(Color(0x880E1622))
-                    .border(
-                        width = 2.dp,
-                        brush = Brush.linearGradient(listOf(orange, green)),
-                        shape = CircleShape
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SplashNightTop, SplashNightMid, SplashNightBot)
                     )
-                    .padding(14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.logo_mark),
-                    contentDescription = "شعار موج البرق",
-                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(SplashAmber.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.2f, size.height * 0.22f),
+                        radius = size.minDimension * 0.65f
+                    ),
+                    radius = size.minDimension * 0.65f,
+                    center = Offset(size.width * 0.2f, size.height * 0.22f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(SplashSky.copy(alpha = 0.20f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.72f),
+                        radius = size.minDimension * 0.70f
+                    ),
+                    radius = size.minDimension * 0.70f,
+                    center = Offset(size.width * 0.85f, size.height * 0.72f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(SplashEmerald.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.48f),
+                        radius = size.minDimension * 0.50f
+                    ),
+                    radius = size.minDimension * 0.50f,
+                    center = Offset(size.width * 0.5f, size.height * 0.48f)
                 )
             }
 
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                "موج البرق",
-                style = TextStyle(
-                    brush = Brush.linearGradient(listOf(Color.White, Color(0xFFE2E8F0))),
-                    fontSize = 33.sp,
-                    fontWeight = FontWeight.Black,
-                    fontFamily = Cairo
-                ),
-                modifier = Modifier.alpha(p)
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                "مقاطع قصيرة وفيديوهات عالية الجودة",
-                color = Color(0xFF94A3B8),
-                fontSize = 13.5.sp,
-                fontFamily = Tajawal,
-                modifier = Modifier.alpha(p * 0.92f)
-            )
-
-            Spacer(Modifier.height(28.dp))
-
-            Box(
-                Modifier
-                    .width(148.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0x22FFFFFF))
-                    .alpha(p)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .padding(horizontal = 28.dp)
+                    .offset(y = (-22 * liftProgress.value).dp)
             ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.35f + 0.65f * sweep)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Brush.horizontalGradient(listOf(orange, green)))
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .scale(logoScale.value)
+                        .alpha(logoAlpha.value)
+                ) {
+                    Box(
+                        Modifier
+                            .size(58.dp)
+                            .shadow(16.dp, RoundedCornerShape(18.dp), ambientColor = SplashAmber, spotColor = SplashSky)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF1A2A4B), Color(0xFF0E172E))))
+                            .border(
+                                1.5.dp,
+                                Brush.linearGradient(listOf(SplashAmber, SplashSky, SplashEmerald)),
+                                RoundedCornerShape(18.dp)
+                            )
+                            .padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.logo_mark),
+                            contentDescription = "شعار موج البرق",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = showWordmark,
+                        enter = fadeIn(tween(320)) + expandHorizontally(
+                            animationSpec = tween(360, easing = FastOutSlowInEasing),
+                            expandFrom = Alignment.Start
+                        )
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "موج البرق",
+                                color = Color(0xFFF8FAFC),
+                                fontSize = 31.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFamily = Cairo
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showTypingRow,
+                    enter = fadeIn(tween(240))
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(16.dp))
+                        val visiblePart = GREETING_TEXT.take(typedCount)
+                        Text(
+                            text = buildAnnotatedString {
+                                append(visiblePart)
+                                withStyle(
+                                    SpanStyle(
+                                        color = SplashAmber.copy(alpha = cursorAlpha),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                ) {
+                                    append("|")
+                                }
+                            },
+                            color = Color(0xFFCBD8F0),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = Cairo,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun rememberIntStateOfCompat() = remember { mutableIntStateOf(0) }

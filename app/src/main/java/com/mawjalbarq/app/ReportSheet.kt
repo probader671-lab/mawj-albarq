@@ -25,7 +25,7 @@ fun ReportSheet(targetType: String, targetId: String, onClose: () -> Unit) {
                 Text(r, color = Ink, fontSize = 15.sp, modifier = Modifier.fillMaxWidth().clickable {
                     scope.launch {
                         val b = JSONObject().put("target_type", targetType).put("target_id", targetId).put("reason", r)
-                        App.userId?.let { b.put("reporter_user_id", it) }
+                        if (!App.isDemo) App.userId?.let { b.put("reporter_user_id", it) }
                         api("POST", "/rest/v1/reports", b.toString())
                         sent = true
                     }

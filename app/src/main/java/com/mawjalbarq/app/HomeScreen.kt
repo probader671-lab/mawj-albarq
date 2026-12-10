@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,12 +66,13 @@ private fun RoundBtn(
     contentDesc: String,
     size: Int = 44,
     tint: Color = WatchTextMain,
+    accentGlow: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Box(
         modifier
-            .sizeIn(minWidth = 42.dp, minHeight = 48.dp)
+            .sizeIn(minWidth = 44.dp, minHeight = 48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -79,8 +81,8 @@ private fun RoundBtn(
             Modifier
                 .size(size.dp)
                 .clip(CircleShape)
-                .background(WatchPillBg)
-                .border(1.dp, WatchCardBorder, CircleShape),
+                .background(accentGlow.copy(alpha = if (Pal.isDark) 0.16f else 0.12f))
+                .border(1.dp, accentGlow.copy(alpha = 0.40f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDesc, tint = tint, modifier = Modifier.size((size * 0.50f).dp))
@@ -273,7 +275,8 @@ fun HomeScreen(
     onNeedLogin: () -> Unit = {},
     onSuggestions: () -> Unit = {},
     onNotifs: () -> Unit = {},
-    onGames: () -> Unit = {}
+    onGames: () -> Unit = {},
+    onGoUpload: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -343,52 +346,122 @@ fun HomeScreen(
         Feed.open(v, onOpen)
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(WatchBg), contentAlignment = Alignment.TopCenter) {
+    val primaryCol = MaterialTheme.colorScheme.primary
+    val secondaryCol = MaterialTheme.colorScheme.secondary
+    val bgBrush = remember(Pal.isDark, primaryCol, secondaryCol) {
+        Brush.verticalGradient(
+            listOf(
+                WatchBg,
+                if (Pal.isDark) Color(0xFF0E172E) else Color(0xFFDCE7FA)
+            )
+        )
+    }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(bgBrush)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryCol.copy(alpha = if (Pal.isDark) 0.16f else 0.10f), Color.Transparent),
+                        center = Offset(size.width * 0.16f, size.height * 0.10f),
+                        radius = size.maxDimension * 0.55f
+                    ),
+                    radius = size.maxDimension * 0.55f,
+                    center = Offset(size.width * 0.16f, size.height * 0.10f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryCol.copy(alpha = if (Pal.isDark) 0.12f else 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.34f),
+                        radius = size.maxDimension * 0.50f
+                    ),
+                    radius = size.maxDimension * 0.50f,
+                    center = Offset(size.width * 0.88f, size.height * 0.34f)
+                )
+            },
+        contentAlignment = Alignment.TopCenter
+    ) {
         val cols = if (wideMode) 1 else if (maxWidth >= 600.dp) 3 else 2
         Column(Modifier.fillMaxSize().statusBarsPadding().widthIn(max = 920.dp)) {
             val haptic = LocalHapticFeedback.current
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(WatchBg)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val tctx = androidx.compose.ui.platform.LocalContext.current
+            val headerBg = if (Pal.isDark) Color(0xFF172544).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.94f)
+            Column(Modifier.fillMaxWidth().background(headerBg)) {
                 Row(
                     Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            HomePrefs.toggle()
-                        }
-                        .padding(horizontal = 4.dp)
-                        .testTag("home_mode_toggle"),
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image38()
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "موج البرق",
-                        color = WatchTextMain,
-                        fontFamily = Cairo,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                HomePrefs.toggle()
+                            }
+                            .padding(horizontal = 4.dp)
+                            .testTag("home_mode_toggle"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image38()
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "موج البرق",
+                            color = WatchTextMain,
+                            fontFamily = Cairo,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(primaryCol.copy(alpha = 0.18f))
+                                .border(0.8.dp, primaryCol.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                if (wideMode) "العريض" else "العمودي",
+                                color = primaryCol,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = Cairo,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    BadgedBox(badge = { if (Notifs.unread > 0) Badge { Text(Notifs.unread.toString()) } }) {
+                        RoundBtn(Icons.Filled.Notifications, "الإشعارات", 36, secondaryCol, secondaryCol, onClick = onNotifs)
+                    }
+                    RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 36, LampYellowInk, LampYellow, onClick = onSuggestions)
+                    RoundBtn(
+                        if (searching) Icons.Filled.Close else Icons.Filled.Search,
+                        "بحث",
+                        36,
+                        primaryCol,
+                        primaryCol
+                    ) { searching = !searching; if (!searching) q = "" }
                 }
-                BadgedBox(badge = { if (Notifs.unread > 0) Badge { Text(Notifs.unread.toString()) } }) {
-                    RoundBtn(Icons.Filled.Notifications, "الإشعارات", 34, WatchTextMain, onClick = onNotifs)
-                }
-                RoundBtn(Icons.Filled.Lightbulb, "الاقتراحات", 34, LampYellowInk, onClick = onSuggestions)
-                RoundBtn(
-                    if (searching) Icons.Filled.Close else Icons.Filled.Search,
-                    "بحث",
-                    34
-                ) { searching = !searching; if (!searching) q = "" }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.8.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    primaryCol.copy(alpha = 0.65f),
+                                    LampYellow.copy(alpha = 0.60f),
+                                    secondaryCol.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                )
             }
 
             AnimatedVisibility(searching) {
@@ -491,46 +564,196 @@ fun HomeScreen(
                 }
             }
 
-            HorizontalDivider(thickness = 0.75.dp, color = Color(0x10FFFFFF))
-
             LazyColumn(
                 Modifier.fillMaxSize().navigationBarsPadding().nestedScroll(conn),
                 state = list,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 84.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = 92.dp)
             ) {
-                if (q.isBlank()) item { Box(Modifier.padding(horizontal = 14.dp)) { StoriesStrip(onNeedLogin) } }
+                if (q.isBlank()) {
+                    item(key = "home_stories_card") {
+                        val cardShape = RoundedCornerShape(20.dp)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .clip(cardShape)
+                                .background(WatchCardBg)
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(primaryCol.copy(alpha = 0.36f), secondaryCol.copy(alpha = 0.28f))
+                                    ),
+                                    cardShape
+                                )
+                                .padding(vertical = 12.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(primaryCol, secondaryCol)))
+                                    )
+                                    Text("القصص اليومية", color = WatchTextMain, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = Cairo)
+                                }
+                                Text("٢٤ ساعة", color = secondaryCol, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, fontFamily = Cairo)
+                            }
+                            StoriesStrip(onNeedLogin = onNeedLogin, tallCards = false)
+                        }
+                    }
+                }
                 when {
                     vids.isEmpty() && Feed.loading -> {
                         item(key = "sk0") { HomeVideoSkeletonCard(0.78f) }
                         item(key = "sk1") { HomeVideoSkeletonCard(0.78f) }
                     }
-                    vids.isEmpty() -> item {
-                        Column(
-                            Modifier.fillMaxWidth().padding(40.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                    vids.isEmpty() -> item(key = "home_empty_card") {
+                        val cardShape = RoundedCornerShape(24.dp)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .clip(cardShape)
+                                .background(WatchCardBg)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            primaryCol.copy(alpha = if (Pal.isDark) 0.14f else 0.08f),
+                                            Color.Transparent,
+                                            secondaryCol.copy(alpha = if (Pal.isDark) 0.12f else 0.07f)
+                                        )
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    Brush.linearGradient(
+                                        listOf(primaryCol.copy(alpha = 0.42f), secondaryCol.copy(alpha = 0.36f))
+                                    ),
+                                    cardShape
+                                )
+                                .padding(horizontal = 24.dp, vertical = 32.dp)
                         ) {
-                            if (Feed.error) {
-                                Text("تعذر تحميل الفيديوهات", color = WatchTextMain, fontFamily = Cairo, fontSize = 15.sp)
-                                Button(onClick = { scope.launch { Feed.load() } }, shape = RoundedCornerShape(50)) {
-                                    Text("إعادة المحاولة", fontFamily = Cairo)
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(72.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(listOf(primaryCol, secondaryCol))
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        when {
+                                            Feed.error -> Icons.Filled.WifiOff
+                                            q.isNotBlank() -> Icons.Filled.SearchOff
+                                            else -> Icons.Filled.VideoLibrary
+                                        },
+                                        null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(34.dp)
+                                    )
                                 }
-                            } else {
-                                Icon(Icons.Filled.VideoLibrary, null, tint = WatchTextSec, modifier = Modifier.size(44.dp))
                                 Text(
                                     when {
-                                        q.isNotBlank() -> "لا توجد نتائج مطابقة"
-                                        Feed.videos.isEmpty() -> "لا توجد فيديوهات بعد، كن أول من يصنع فيديو"
+                                        Feed.error -> "تعذر تحميل الفيديوهات"
+                                        q.isNotBlank() -> "لا توجد نتائج مطابقة لبحثك"
+                                        Feed.videos.isEmpty() -> "ابدأ بأول فيديو على موج البرق"
                                         wideMode -> "لا توجد فيديوهات عريضة حالياً"
-                                        else -> "لا توجد فيديوهات أخرى حالياً"
+                                        else -> "لا توجد فيديوهات عمودية حالياً"
+                                    },
+                                    color = WatchTextMain,
+                                    fontFamily = Cairo,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 17.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    when {
+                                        Feed.error -> "تحقق من اتصالك بالإنترنت ثم حاول التحديث مجدداً"
+                                        q.isNotBlank() -> "جرّب كلمات بحث أخرى أو تصفح كل الفيديوهات"
+                                        Feed.videos.isEmpty() -> "ارفع فيديو الآن ليظهر هنا ويستمتع به الجميع على المنصة"
+                                        else -> "يمكنك رفع فيديو جديد أو التبديل إلى الوضع الآخر"
                                     },
                                     color = WatchTextSec,
-                                    fontFamily = Cairo
+                                    fontFamily = Tajawal,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 20.sp,
+                                    textAlign = TextAlign.Center
                                 )
-                                if (q.isBlank() && Feed.videos.isNotEmpty()) {
-                                    OutlinedButton(onClick = { HomePrefs.toggle() }, shape = RoundedCornerShape(50)) {
-                                        Text(if (wideMode) "عرض الفيديوهات الأخرى" else "عرض الفيديوهات العريضة", fontFamily = Cairo)
+                                if (Feed.error) {
+                                    Button(
+                                        onClick = { scope.launch { Feed.load() } },
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("إعادة المحاولة", fontFamily = Cairo, fontWeight = FontWeight.Bold)
+                                    }
+                                } else if (q.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = { q = "" },
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    ) {
+                                        Text("مسح البحث", fontFamily = Cairo, fontWeight = FontWeight.SemiBold)
+                                    }
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Brush.horizontalGradient(listOf(primaryCol, secondaryCol)))
+                                            .clickable { onGoUpload() }
+                                            .padding(horizontal = 24.dp, vertical = 12.dp)
+                                            .testTag("home_empty_upload_button"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                            Text("ارفع أول فيديو", color = Color.White, fontFamily = Cairo, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                                        }
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { scope.launch { Feed.load() } },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.dp, WatchCardBorder),
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Icon(Icons.Filled.Refresh, null, tint = WatchTextMain, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("تحديث", color = WatchTextMain, fontFamily = Cairo, fontSize = 13.sp)
+                                        }
+                                        if (Feed.videos.isNotEmpty()) {
+                                            OutlinedButton(
+                                                onClick = { HomePrefs.toggle() },
+                                                shape = RoundedCornerShape(50),
+                                                border = BorderStroke(1.dp, primaryCol.copy(alpha = 0.5f)),
+                                                modifier = Modifier.heightIn(min = 48.dp)
+                                            ) {
+                                                Text(
+                                                    if (wideMode) "الفيديوهات الأخرى" else "الفيديوهات العريضة",
+                                                    color = primaryCol,
+                                                    fontFamily = Cairo,
+                                                    fontSize = 13.sp
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

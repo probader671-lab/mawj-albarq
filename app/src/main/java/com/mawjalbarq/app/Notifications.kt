@@ -32,15 +32,17 @@ data class Notif(val id: String, val type: String, val actor: String, val actorA
 object Notifs {
     var unread by mutableIntStateOf(0)
     var isAdmin by mutableStateOf(false)
-    suspend fun checkAdmin() { if (App.userId == null) { isAdmin = false; return }; val (c, t) = api("POST", "/rest/v1/rpc/is_admin", "{}"); isAdmin = c == 200 && t.trim() == "true" }
+    suspend fun checkAdmin() { if (App.userId == null || App.isDemo) { isAdmin = false; return }; val (c, t) = api("POST", "/rest/v1/rpc/is_admin", "{}"); isAdmin = c == 200 && t.trim() == "true" }
     suspend fun refreshCount() {
         val u = App.userId ?: run { unread = 0; return }
+        if (App.isDemo) { unread = 0; return }
         val (c, t) = api("GET", "/rest/v1/notifications?user_id=eq.$u&is_read=eq.false&select=id&limit=100")
         if (c == 200) try { unread = JSONArray(t).length() } catch (_: Exception) {}
     }
     const val PAGE = 30
     suspend fun load(after: Notif? = null): List<Notif>? {
         val u = App.userId ?: return emptyList()
+        if (App.isDemo) return emptyList()
         val cur = if (after != null && after.ts.isNotBlank()) { val t = java.net.URLEncoder.encode(after.ts, "UTF-8"); "&or=(created_at.lt.$t,and(created_at.eq.$t,id.lt.${after.id}))" } else ""
         val (c, t) = api("GET", "/rest/v1/notifications?user_id=eq.$u&select=id,type,actor_id,video_id,created_at,is_read,reason$cur&order=created_at.desc,id.desc&limit=$PAGE")
         if (c != 200) return null
@@ -62,6 +64,7 @@ object Notifs {
     }
     suspend fun markAllRead() {
         val u = App.userId ?: return
+        if (App.isDemo) { unread = 0; return }
         api("PATCH", "/rest/v1/notifications?user_id=eq.$u&is_read=eq.false", JSONObject().put("is_read", true).toString())
         unread = 0
     }

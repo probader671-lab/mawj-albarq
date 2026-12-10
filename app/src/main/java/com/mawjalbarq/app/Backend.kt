@@ -27,14 +27,18 @@ val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECO
     .readTimeout(120, TimeUnit.SECONDS).writeTimeout(300, TimeUnit.SECONDS).build()
 
 object App {
+    const val DEMO_USER_ID = "00000000-0000-4000-8000-00000000de00"
     private lateinit var sp: SharedPreferences
     var token by mutableStateOf<String?>(null)
     var refresh by mutableStateOf<String?>(null)
     var userId by mutableStateOf<String?>(null)
     var email by mutableStateOf("")
     var name by mutableStateOf("")
+    var bio by mutableStateOf("")
     var avatar by mutableStateOf<String?>(null)
+    var banner by mutableStateOf<String?>(null)
     var publicId by mutableStateOf("")
+    var isDemo by mutableStateOf(false)
     val loggedIn get() = token != null && userId != null
     /** SHA-256 of (app salt + ANDROID_ID). No raw identifier is stored or sent. */
     var deviceHash = ""
@@ -45,11 +49,14 @@ object App {
         } catch (_: Exception) {}
         sp = ctx.getSharedPreferences("session", Context.MODE_PRIVATE)
         token = sp.getString("t", null); refresh = sp.getString("r", null); userId = sp.getString("u", null)
-        email = sp.getString("e", "") ?: ""; name = sp.getString("n", "") ?: ""; avatar = sp.getString("av", null); publicId = sp.getString("pid", "") ?: ""
+        email = sp.getString("e", "") ?: ""; name = sp.getString("n", "") ?: ""; bio = sp.getString("bio", "") ?: ""
+        avatar = sp.getString("av", null); banner = sp.getString("ban", null); publicId = sp.getString("pid", "") ?: ""
+        isDemo = sp.getBoolean("demo", false)
     }
-    fun save() { sp.edit().putString("t", token).putString("r", refresh).putString("u", userId).putString("e", email).putString("n", name).putString("av", avatar).putString("pid", publicId).apply() }
-    fun logout() { token = null; refresh = null; userId = null; email = ""; name = ""; avatar = null; publicId = ""; save(); Feed.liked.clear(); Feed.saved.clear(); Feed.following.clear(); Notifs.unread = 0; Notifs.isAdmin = false; ProfileCache.clear() }
+    fun save() { sp.edit().putString("t", token).putString("r", refresh).putString("u", userId).putString("e", email).putString("n", name).putString("bio", bio).putString("av", avatar).putString("ban", banner).putString("pid", publicId).putBoolean("demo", isDemo).apply() }
+    fun logout() { token = null; refresh = null; userId = null; email = ""; name = ""; bio = ""; avatar = null; banner = null; publicId = ""; isDemo = false; save(); Feed.liked.clear(); Feed.saved.clear(); Feed.following.clear(); Feed.demoComments.clear(); DemoPosts.clear(); DemoStories.clear(); Notifs.unread = 0; Notifs.isAdmin = false; ProfileCache.clear() }
     fun fromAuth(j: JSONObject) {
+        isDemo = false
         token = j.optString("access_token"); refresh = j.optString("refresh_token")
         val u = j.optJSONObject("user")
         if (u != null) {
@@ -65,7 +72,7 @@ object App {
 suspend fun api(method: String, path: String, body: String? = null, prefer: String? = null, retry: Boolean = true): Pair<Int, String> =
     withContext(Dispatchers.IO) {
         val b = Request.Builder().url(Cfg.URL + path).header("apikey", Cfg.ANON)
-            .header("Authorization", "Bearer " + (App.token ?: Cfg.ANON))
+            .header("Authorization", "Bearer " + (if (App.isDemo) Cfg.ANON else (App.token ?: Cfg.ANON)))
         if (prefer != null) b.header("Prefer", prefer)
         val rb = (body ?: "").toRequestBody("application/json".toMediaType())
         when (method) {
@@ -74,7 +81,7 @@ suspend fun api(method: String, path: String, body: String? = null, prefer: Stri
         val (code, text) = try {
             http.newCall(b.build()).execute().use { it.code to (it.body?.string() ?: "") }
         } catch (e: Exception) { -1 to "" }
-        if (code == 401 && retry && App.refresh != null && refreshSession()) api(method, path, body, prefer, false) else code to text
+        if (code == 401 && retry && !App.isDemo && App.refresh != null && refreshSession()) api(method, path, body, prefer, false) else code to text
     }
 
 suspend fun refreshSession(): Boolean = withContext(Dispatchers.IO) {
@@ -131,10 +138,23 @@ suspend fun deviceBannedPre(): Boolean {
 
 /** After login / app start: record the device for this account. true = banned (caller must log out). */
 suspend fun registerDevice(): Boolean {
-    if (App.deviceHash.isBlank() || App.token == null) return false
+    if (App.isDemo || App.deviceHash.isBlank() || App.token == null) return false
     val (c, t) = api("POST", "/rest/v1/rpc/register_device",
         JSONObject().put("p_hash", App.deviceHash).put("p_model", android.os.Build.MODEL ?: "").put("p_os", "Android " + android.os.Build.VERSION.RELEASE).toString())
     return c == 200 && t.trim() == "true"
+}
+
+suspend fun signInDemo() {
+    App.isDemo = true
+    App.token = "demo-session-token"
+    App.refresh = null
+    App.userId = App.DEMO_USER_ID
+    App.email = "demo@mawjalbarq.app"
+    App.name = "حساب تجريبي"
+    App.bio = "حساب تجربة لاستكشاف منصة موج البرق"
+    App.publicId = "DEMO-2026"
+    App.save()
+    afterLogin()
 }
 
 suspend fun signIn(email: String, pass: String): String? {
@@ -172,7 +192,7 @@ suspend fun afterLogin() {
 
 /** Reads the signed-in user's own name, photo and public id from the profile row (also on every app start). */
 suspend fun syncProfile() {
-    if (App.userId == null) return
+    if (App.userId == null || App.isDemo) return
     val (c, t) = api("GET", "/rest/v1/profiles?id=eq.${App.userId}&select=full_name,avatar_url,public_id")
     if (c == 200) try {
         val o = JSONArray(t).optJSONObject(0) ?: return
@@ -423,7 +443,7 @@ object Feed {
         }
         if (!Ui.inClips) {
             val targets = cached.videos.filter { it.portrait }.ifEmpty { cached.videos }
-            MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+            MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 3)
         }
     }
 
@@ -525,7 +545,7 @@ object Feed {
                     VideoMetadataCache.save(ctx, finalOrder)
                     if (!Ui.inClips) {
                         val targets = finalOrder.filter { it.portrait }.ifEmpty { finalOrder }
-                        MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 10)
+                        MediaCache.launchSmartPrefetch(ctx, targets, currentIndex = -1, lookahead = 3)
                     }
                 }
             } catch (_: Exception) {
@@ -586,8 +606,17 @@ object Feed {
         }
     }
 
+    val demoComments = mutableStateMapOf<String, List<Comment>>()
+
     suspend fun loadUserState() {
         val u = App.userId ?: return
+        if (App.isDemo) {
+            liked.clear()
+            saved.clear()
+            gp?.getStringSet("demo_liked", emptySet())?.forEach { liked[it] = true }
+            gp?.getStringSet("demo_saved", emptySet())?.forEach { saved[it] = true }
+            return
+        }
         try {
             val (c1, t1) = api("GET", "/rest/v1/likes?user_id=eq.$u&select=video_id")
             if (c1 == 200) { liked.clear(); val a = JSONArray(t1); for (i in 0 until a.length()) liked[a.getJSONObject(i).getString("video_id")] = true }
@@ -608,9 +637,11 @@ object Feed {
         val u = App.userId ?: return
         if (liked[id] == true) {
             liked.remove(id); bump(id, -1); videos.firstOrNull { it.id == id }?.let { Reco.onLike(it, false) }
+            if (App.isDemo) { gp?.edit()?.putStringSet("demo_liked", liked.keys.toSet())?.apply(); return }
             api("DELETE", "/rest/v1/likes?user_id=eq.$u&video_id=eq.$id")
         } else {
             liked[id] = true; bump(id, 1); videos.firstOrNull { it.id == id }?.let { Reco.onLike(it, true) }
+            if (App.isDemo) { gp?.edit()?.putStringSet("demo_liked", liked.keys.toSet())?.apply(); return }
             api("POST", "/rest/v1/likes", JSONObject().put("user_id", u).put("video_id", id).toString())
         }
     }
@@ -618,6 +649,11 @@ object Feed {
     val following = mutableStateMapOf<String, Boolean>()
     suspend fun loadFollows() {
         val u = App.userId ?: return
+        if (App.isDemo) {
+            following.clear()
+            gp?.getStringSet("demo_following", emptySet())?.forEach { following[it] = true }
+            return
+        }
         val (c, t) = api("GET", "/rest/v1/follows?follower_id=eq.$u&select=following_id")
         if (c == 200) try { following.clear(); val a = JSONArray(t); for (i in 0 until a.length()) following[a.getJSONObject(i).getString("following_id")] = true } catch (_: Exception) {}
     }
@@ -634,9 +670,11 @@ object Feed {
         persistCacheAsync()
         if (wasFollowing) {
             following.remove(id); Reco.onFollow(id, false)
+            if (App.isDemo) { gp?.edit()?.putStringSet("demo_following", following.keys.toSet())?.apply(); return }
             api("DELETE", "/rest/v1/follows?follower_id=eq.$u&following_id=eq.$id")
         } else {
             following[id] = true; Reco.onFollow(id, true)
+            if (App.isDemo) { gp?.edit()?.putStringSet("demo_following", following.keys.toSet())?.apply(); return }
             api("POST", "/rest/v1/follows", JSONObject().put("follower_id", u).put("following_id", id).toString())
         }
     }
@@ -657,6 +695,15 @@ object Feed {
             gp?.edit()?.putStringSet("ids", saved.keys.toSet())?.apply()
             return
         }
+        if (App.isDemo) {
+            if (saved[id] == true) {
+                saved.remove(id); videos.firstOrNull { it.id == id }?.let { Reco.onSave(it, false) }
+            } else {
+                saved[id] = true; videos.firstOrNull { it.id == id }?.let { Reco.onSave(it, true) }
+            }
+            gp?.edit()?.putStringSet("demo_saved", saved.keys.toSet())?.apply()
+            return
+        }
         if (saved[id] == true) {
             saved.remove(id); videos.firstOrNull { it.id == id }?.let { Reco.onSave(it, false) }; api("DELETE", "/rest/v1/saved_videos?user_id=eq.$u&video_id=eq.$id")
         } else {
@@ -674,10 +721,10 @@ object Feed {
             "&or=(created_at.lt.$t,and(created_at.eq.$t,id.lt.${after.id}))"
         } else ""
         val (c, t) = api("GET", "/rest/v1/comments?video_id=eq.$id&is_deleted=eq.false&select=id,user_id,content,created_at,likes,profiles!comments_user_id_fkey(full_name,avatar_url,verified)$cur&order=created_at.desc,id.desc&limit=$COMMENTS_PAGE")
-        if (c != 200) return null
+        if (c != 200) return if (after == null && App.isDemo) demoComments[id].orEmpty() else null
         return try {
             val a = JSONArray(t)
-            (0 until a.length()).map {
+            val remote = (0 until a.length()).map {
                 val o = a.getJSONObject(it)
                 val pr = o.optJSONObject("profiles")
                 Comment(
@@ -692,11 +739,31 @@ object Feed {
                     ts = o.optString("created_at")
                 )
             }
-        } catch (e: Exception) { null }
+            if (after == null && App.isDemo) demoComments[id].orEmpty() + remote else remote
+        } catch (e: Exception) { if (after == null && App.isDemo) demoComments[id].orEmpty() else null }
     }
 
     suspend fun addComment(id: String, text: String): Boolean {
         val u = App.userId ?: return false
+        if (App.isDemo) {
+            val entry = Comment(
+                id = "demo_c_${System.currentTimeMillis()}",
+                text = text,
+                author = App.name.ifBlank { "حساب تجريبي" },
+                avatar = App.avatar,
+                at = "الآن",
+                verified = false,
+                userId = u,
+                ts = java.time.Instant.now().toString()
+            )
+            demoComments[id] = listOf(entry) + demoComments[id].orEmpty()
+            val i = videos.indexOfFirst { it.id == id }
+            if (i >= 0) {
+                videos[i] = videos[i].copy(comments = videos[i].comments + 1)
+                persistCacheAsync()
+            }
+            return true
+        }
         val (c, _) = api("POST", "/rest/v1/comments", JSONObject().put("user_id", u).put("video_id", id).put("content", text).toString())
         if (c in 200..299) {
             val i = videos.indexOfFirst { it.id == id }

@@ -37,12 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
-val WatchBg: Color get() = if (Pal.isDark) Color(0xFF0B1720) else Color(0xFFF2F4F8)
-val WatchCardBg: Color get() = if (Pal.isDark) Color(0xFF101C26) else Color(0xFFFFFFFF)
-val WatchCardBorder: Color get() = if (Pal.isDark) Color(0x16FFFFFF) else Color(0x1A000000)
-val WatchPillBg: Color get() = if (Pal.isDark) Color(0x14FFFFFF) else Color(0x0F000000)
-val WatchTextMain: Color get() = if (Pal.isDark) Color(0xFFE6EEF8) else Color(0xFF111827)
-val WatchTextSec: Color get() = if (Pal.isDark) Color(0xFFAEB6BD) else Color(0xFF5B6577)
+val WatchBg: Color get() = if (Pal.isDark) Color(0xFF101B33) else Color(0xFFE9EFFA)
+val WatchCardBg: Color get() = if (Pal.isDark) Color(0xFF192848) else Color(0xFFFFFFFF)
+val WatchCardBorder: Color get() = if (Pal.isDark) Color(0x455E84C4) else Color(0x24254070)
+val WatchPillBg: Color get() = if (Pal.isDark) Color(0x36476AA3) else Color(0x16254070)
+val WatchTextMain: Color get() = if (Pal.isDark) Color(0xFFF4F7FD) else Color(0xFF0F172A)
+val WatchTextSec: Color get() = if (Pal.isDark) Color(0xFFB5C5E0) else Color(0xFF475569)
 val VerifiedBlue = Color(0xFF1DA1F2)
 val ProgressThumbGreen = Color(0xFF4CAF50)
 

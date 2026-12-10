@@ -142,8 +142,14 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
 
     val player = remember {
         ExoPlayer.Builder(ctx)
+            .setLoadControl(Media.playerLoadControl())
+            .setTrackSelector(Media.adaptiveTrackSelector(ctx))
             .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
             .build()
+            .apply {
+                setAudioAttributes(Media.mediaAudioAttributes(), true)
+                setHandleAudioBecomingNoisy(true)
+            }
     }
 
     // Leaving the app (home button, screen off) pauses the video so it does not keep playing in the background.
@@ -177,10 +183,14 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 isEnded = state == Player.STATE_ENDED
+                val activeUrl = Media.playUrl(cur.url, cur.duration)
+                val bufAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
                 if (state == Player.STATE_READY) {
                     hasError = false
                     durationMs = player.duration.coerceAtLeast(0L)
-                    MediaCache.setActivePlayback(Media.playUrl(cur.url, cur.duration), true)
+                    MediaCache.setActivePlayback(activeUrl, ready = true, needsBandwidth = bufAhead < 10_000L)
+                } else if (state == Player.STATE_BUFFERING) {
+                    MediaCache.setActivePlayback(activeUrl, ready = false, needsBandwidth = true)
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -252,15 +262,18 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
         controlsVisible = true
         Watch.save(ctx, cur.id)
         tracker.switchTo(cur)
-        MediaCache.setActivePlayback(Media.playUrl(cur.url, cur.duration), false)
+        MediaCache.setActivePlayback(Media.playUrl(cur.url, cur.duration), false, needsBandwidth = true)
         player.setMediaItem(Media.buildItem(cur))
+        val savedFrac = Watch.pos(ctx, cur.id)
+        if (savedFrac in 0.02f..0.94f && cur.duration > 5) {
+            player.seekTo((savedFrac * cur.duration * 1000L).toLong())
+        }
         player.prepare()
         QuranBg.sync(ctx, player, cur.isQuran)
         player.setPlaybackSpeed(speed)
         player.volume = if (muted) 0f else 1f
         player.playWhenReady = true
-        val savedFrac = Watch.pos(ctx, cur.id)
-        if (savedFrac in 0.02f..0.94f) {
+        if (savedFrac in 0.02f..0.94f && cur.duration <= 5) {
             var waited = 0
             while (player.duration <= 0L && waited < 20) {
                 delay(150); waited++
@@ -275,6 +288,7 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
 
     // Position polling & watch-progress saving
     LaunchedEffect(cur.id) {
+        val activeUrl = Media.playUrl(cur.url, cur.duration)
         var tick = 0
         while (true) {
             delay(250)
@@ -283,6 +297,12 @@ fun FullPlayer(start: Video, onClose0: () -> Unit) {
                 durationMs = d
                 if (!dragging) currentMs = player.currentPosition.coerceIn(0L, d)
                 bufferedMs = player.bufferedPosition.coerceIn(0L, d)
+                val bufAhead = (bufferedMs - player.currentPosition).coerceAtLeast(0L)
+                MediaCache.setActivePlayback(
+                    activeUrl,
+                    ready = !isBuffering,
+                    needsBandwidth = isBuffering || bufAhead < 10_000L
+                )
                 tick++
                 if (tick % 6 == 0) {
                     Watch.savePos(ctx, cur.id, (player.currentPosition.toFloat() / d).coerceIn(0f, 1f))

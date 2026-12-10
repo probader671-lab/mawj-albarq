@@ -259,7 +259,7 @@ fun StoriesSkeletonItems(tallCards: Boolean) {
                         .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
                 ) {
                     if (idx == 0) {
-                        Icon(Icons.Filled.AddCircleOutline, null, tint = faint, modifier = Modifier.align(Alignment.Center).size(30.dp))
+                        Icon(Icons.Filled.ArrowUpward, null, tint = faint, modifier = Modifier.align(Alignment.Center).size(30.dp))
                     } else {
                         ShimmerBox(Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp), CircleShape, brush)
                         ShimmerBox(Modifier.align(Alignment.BottomStart).padding(8.dp).width(68.dp).height(11.dp), RoundedCornerShape(999.dp), brush)

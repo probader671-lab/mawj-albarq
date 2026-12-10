@@ -1,14 +1,19 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.mawjalbarq.app
 
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import android.content.Context
-import android.net.ConnectivityManager
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 
 /** Test mode (off by default): the app shows and publishes only videos hosted on vcdn.me. */
 object VcdnMode {
@@ -95,9 +100,42 @@ object Media {
         return p
     }
 
+    /** Standard audio attributes so video/audio streams obtain proper audio focus and media routing. */
+    fun mediaAudioAttributes(): AudioAttributes =
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+    /** Fast-starting, stutter-free buffer thresholds for vertical Clips. */
+    fun clipsLoadControl(): DefaultLoadControl =
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 450, 1_000)
+            .setBackBuffer(10_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+    /** Fast-starting, smooth buffer thresholds for FullPlayer and PortraitPlayer. */
+    fun playerLoadControl(): DefaultLoadControl =
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20_000, 60_000, 700, 1_500)
+            .setBackBuffer(15_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+    /** Adaptive TrackSelector that avoids stalling audio/video when bandwidth fluctuates. */
+    fun adaptiveTrackSelector(ctx: Context): DefaultTrackSelector =
+        DefaultTrackSelector(ctx).apply {
+            setParameters(
+                buildUponParameters()
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
+            )
+        }
+
     /** TrackSelector configured to always prefer the highest supported video resolution and bitrate. */
-    fun highQualityTrackSelector(ctx: Context): androidx.media3.exoplayer.trackselection.DefaultTrackSelector =
-        androidx.media3.exoplayer.trackselection.DefaultTrackSelector(ctx).apply {
+    fun highQualityTrackSelector(ctx: Context): DefaultTrackSelector =
+        DefaultTrackSelector(ctx).apply {
             setParameters(
                 buildUponParameters()
                     .setForceHighestSupportedBitrate(true)

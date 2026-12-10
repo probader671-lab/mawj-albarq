@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -88,7 +90,12 @@ private class ClipSlotState(val player: ExoPlayer) {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions: () -> Unit = {}) {
+fun ClipsScreen(
+    onNeedLogin: () -> Unit,
+    onExit: () -> Unit = {},
+    onSuggestions: () -> Unit = {},
+    onGoUpload: () -> Unit = {}
+) {
     DarkLock()
     val ctx = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -98,14 +105,103 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
         if (Feed.loading) {
             ClipStageSkeleton()
         } else {
+            val primaryCol = MaterialTheme.colorScheme.primary
+            val secondaryCol = MaterialTheme.colorScheme.secondary
             Box(
-                Modifier.fillMaxSize().background(Color(0xFF0A0D13)).statusBarsPadding().navigationBarsPadding(),
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF101B33), Color(0xFF0A1124))
+                        )
+                    )
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(if (Feed.error) "تعذر تحميل المقاطع" else "لا توجد فيديوهات بعد، كن أول من يصنع فيديو", color = Color.White, fontSize = 16.sp, fontFamily = Cairo)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { scope.launch { Feed.load() } }, shape = RoundedCornerShape(50)) { Text("إعادة المحاولة", fontFamily = Cairo) }
+                val cardShape = RoundedCornerShape(24.dp)
+                Column(
+                    Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(Color(0xFF192848))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    primaryCol.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    secondaryCol.copy(alpha = 0.12f)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Brush.linearGradient(listOf(primaryCol.copy(alpha = 0.45f), secondaryCol.copy(alpha = 0.38f))),
+                            cardShape
+                        )
+                        .padding(horizontal = 24.dp, vertical = 30.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(primaryCol, secondaryCol))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (Feed.error) Icons.Filled.WifiOff else Icons.Filled.PlayCircle,
+                            null,
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                    Text(
+                        if (Feed.error) "تعذر تحميل المقاطع" else "لا توجد مقاطع قصيرة بعد",
+                        color = Color(0xFFF4F7FD),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = Cairo,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        if (Feed.error) "تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى" else "ارفع أول مقطع قصير ليظهر هنا ويشاهده الجميع فوراً",
+                        color = Color(0xFFB5C5E0),
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        fontFamily = Tajawal,
+                        textAlign = TextAlign.Center
+                    )
+                    if (!Feed.error) {
+                        Box(
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Brush.horizontalGradient(listOf(primaryCol, secondaryCol)))
+                                .clickable { onGoUpload() }
+                                .padding(horizontal = 24.dp, vertical = 12.dp)
+                                .testTag("clips_empty_upload_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Filled.ArrowUpward, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                                Text("ارفع أول مقطع", color = Color.White, fontFamily = Cairo, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { scope.launch { Feed.load() } },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color(0x455E84C4)),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Filled.Refresh, null, tint = Color(0xFFF4F7FD), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("إعادة المحاولة", color = Color(0xFFF4F7FD), fontFamily = Cairo)
+                    }
                 }
             }
         }
@@ -126,16 +222,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
     val pager = rememberPagerState(initialPage = startPage) { videos.size }
     val slots = remember {
         Array(2) {
-            val loadControl = DefaultLoadControl.Builder()
-                .setBufferDurationsMs(10_000, 60_000, 50, 150)
-                .setBackBuffer(10_000, true)
-                .build()
             ClipSlotState(
                 ExoPlayer.Builder(ctx)
-                    .setLoadControl(loadControl)
+                    .setLoadControl(Media.clipsLoadControl())
+                    .setTrackSelector(Media.adaptiveTrackSelector(ctx))
                     .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
                     .build()
                     .apply {
+                        setAudioAttributes(Media.mediaAudioAttributes(), true)
+                        setHandleAudioBecomingNoisy(true)
                         repeatMode = Player.REPEAT_MODE_ONE
                         playWhenReady = false
                     }
@@ -178,6 +273,15 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     s.isBuffering = state == Player.STATE_BUFFERING
+                    if (idx == (curState.value and 1)) {
+                        val activeUrl = p.currentMediaItem?.localConfiguration?.uri?.toString()
+                        val bufAhead = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0L)
+                        MediaCache.setActivePlayback(
+                            activeUrl,
+                            ready = s.renderedId == s.assignedId && state != Player.STATE_BUFFERING,
+                            needsBandwidth = state == Player.STATE_BUFFERING || bufAhead < 8_000L
+                        )
+                    }
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     val isActive = idx == (curState.value and 1)
@@ -373,17 +477,23 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                 }
             }
         }
-        MediaCache.setActivePlayback(activeUrl, true)
+        MediaCache.setActivePlayback(
+            activeUrl,
+            ready = true,
+            needsBandwidth = (activeSlot.player.bufferedPosition - activeSlot.player.currentPosition) < 8_000L
+        )
     }
 
-    // Once settled on current page, pre-prepare & decode frame 0 of the next clip in the standby slot
+    // Once settled on current page, pre-prepare the next clip only after current clip has smooth audio/video buffer
     LaunchedEffect(settled, curId, videos.size, Feed.activeVideo) {
         if (settled != cur || Feed.activeVideo != null) return@LaunchedEffect
         val nextV = videos.getOrNull(cur + 1)
         val standby = slots[1 - (cur and 1)]
-        if (activeSlot.renderedId != curId) {
-            // Give the active clip priority before decoding the standby frame
-            delay(650)
+        var waited = 0L
+        while (waited < 2500L && (activeSlot.renderedId != curId || (activeSlot.player.bufferedPosition - activeSlot.player.currentPosition) < 2_000L)) {
+            if (userPaused) break
+            delay(150)
+            waited += 150
         }
         if (nextV == null) {
             standby.assignedId = null
@@ -409,13 +519,20 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
             delay(1500)
             if (activeSlot.renderedId != curId && !userPaused) return@LaunchedEffect
         }
-        MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 12)
+        MediaCache.launchSmartPrefetch(ctx, videos, cur, lookahead = 6)
     }
 
     LaunchedEffect(curId) {
+        val activeUrl = videos.getOrNull(cur)?.let { Media.playUrl(it.url, it.duration) }
         while (true) {
-            delay(1500)
+            delay(1000)
             val d = activePlayer.duration
+            val bufAhead = (activePlayer.bufferedPosition - activePlayer.currentPosition).coerceAtLeast(0L)
+            MediaCache.setActivePlayback(
+                activeUrl,
+                ready = !activeSlot.isBuffering && activeSlot.renderedId == curId,
+                needsBandwidth = activeSlot.isBuffering || bufAhead < 8_000L
+            )
             if (d > 0) Watch.savePos(ctx, curId, (activePlayer.currentPosition.toFloat() / d).coerceIn(0f, 1f))
         }
     }
@@ -553,9 +670,9 @@ fun ClipsScreen(onNeedLogin: () -> Unit, onExit: () -> Unit = {}, onSuggestions:
                             }
                         )
                     }
-                    // Plain black cover (no thumbnail in Clips) until the genuine first frame of this clip is painted
+                    // Midnight slate cover (no thumbnail in Clips) until the genuine first frame of this clip is painted
                     if (!showPlayerOnPage || slot.renderedId != v.id) {
-                        Box(Modifier.fillMaxSize().background(Color.Black))
+                        Box(Modifier.fillMaxSize().background(Color(0xFF0E172E)))
                     }
 
                     if (isCurrentPage && Feed.activeVideo == null) {

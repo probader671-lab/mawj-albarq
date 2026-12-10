@@ -42,15 +42,15 @@ private data class Tab(val label: String, val activeIcon: ImageVector, val idleI
 private val tabs = listOf(
     Tab("الرئيسية", Icons.Filled.Home, Icons.Outlined.Home),
     Tab("المقاطع", Icons.Filled.PlayCircle, Icons.Outlined.PlayCircle),
-    Tab("رفع", Icons.Filled.Add, Icons.Filled.Add),
+    Tab("رفع", Icons.Filled.ArrowUpward, Icons.Filled.ArrowUpward),
     Tab("المنشورات", Icons.Filled.Article, Icons.Outlined.Article),
     Tab("حسابي", Icons.Filled.Person, Icons.Outlined.Person)
 )
 
 @Composable
-fun AppRoot(prefs: ThemePrefs) {
+fun AppRoot(prefs: ThemePrefs, initialTab: Int = 1) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        var sel by remember { mutableIntStateOf(1) }
+        var sel by remember { mutableIntStateOf(initialTab) }
         var suggestions by remember { mutableStateOf(false) }
         var games by remember { mutableStateOf(false) }
         var notifs by remember { mutableStateOf(false) }
@@ -95,18 +95,6 @@ fun AppRoot(prefs: ThemePrefs) {
             val isWide = maxWidth >= 600.dp
             val clipsActive = sel == 1 && !suggestions && !notifs && !games && Feed.activeVideo == null
             SideEffect { Ui.inClips = clipsActive }
-            // Android's secure window blocks standard screenshots and screen recording during playback.
-            val protectVideo = !UpdateState.blocking && (clipsActive || Feed.activeVideo != null)
-            val videoWindow = remember(appCtx) {
-                generateSequence(appCtx) { (it as? android.content.ContextWrapper)?.baseContext }
-                    .filterIsInstance<android.app.Activity>().firstOrNull()?.window
-            }
-            DisposableEffect(videoWindow, protectVideo) {
-                if (protectVideo) videoWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                onDispose {
-                    if (protectVideo) videoWindow?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                }
-            }
             val showNav = Ui.barVisible && !(sel == 1 && Ui.deep) && !suggestions && !notifs && !games && Feed.activeVideo == null
             val visited = remember { mutableStateListOf(sel) }
             if (sel !in visited) visited.add(sel)
@@ -129,8 +117,8 @@ fun AppRoot(prefs: ThemePrefs) {
                     MawjNavRail(sel = sel, onSel = { sel = it; Ui.barVisible = true })
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    Keep(0) { HomeScreen(onOpen = { sel = 1 }, onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }, onNotifs = { notifs = true }, onGames = { games = true }) }
-                    if (sel == 1 && !UpdateState.blocking) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 }, onSuggestions = { suggestions = true })
+                    Keep(0) { HomeScreen(onOpen = { sel = 1 }, onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }, onNotifs = { notifs = true }, onGames = { games = true }, onGoUpload = { sel = 2 }) }
+                    if (sel == 1 && !UpdateState.blocking) ClipsScreen(onNeedLogin = { sel = 4 }, onExit = { sel = 0 }, onSuggestions = { suggestions = true }, onGoUpload = { sel = 2 })
                     if (sel == 2) UploadScreen(onNeedLogin = { sel = 4 }, onDone = { sel = 1 })
                     Keep(3) { PostsScreen(onNeedLogin = { sel = 4 }, onSuggestions = { suggestions = true }) }
                     Keep(4) { ProfileScreen(prefs, onOpenFeed = { sel = 1 }, onSuggestions = { suggestions = true }, onGoUpload = { sel = 2 }) }
@@ -285,7 +273,7 @@ fun AppRoot(prefs: ThemePrefs) {
 @Composable
 private fun MawjNavRail(sel: Int, onSel: (Int) -> Unit) {
     NavigationRail(
-        containerColor = if (Pal.isDark) Color(0xFF0E131B) else Color(0xFFFFFFFF),
+        containerColor = if (Pal.isDark) Color(0xFF15223E) else Color(0xFFF6F9FF),
         contentColor = MaterialTheme.colorScheme.primary,
         modifier = Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding()
     ) {
@@ -297,7 +285,7 @@ private fun MawjNavRail(sel: Int, onSel: (Int) -> Unit) {
                 FloatingActionButton(
                     onClick = { onSel(i) },
                     containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.Black,
+                    contentColor = Color.White,
                     modifier = Modifier.padding(vertical = 8.dp).size(48.dp).testTag("nav_tab_$i")
                 ) {
                     Icon(t.activeIcon, t.label)
@@ -388,15 +376,18 @@ private fun MiniPlayerBar(v: Video, onResume: () -> Unit, onClose: () -> Unit) {
 @Composable
 private fun PillBar(sel: Int, onSel: (Int) -> Unit, modifier: Modifier) {
     val barShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    val barBg = if (Pal.isDark) Color(0x9E0B0F17) else Color(0xCCFFFFFF)
-    val barBorder = if (Pal.isDark) Color(0x28FFFFFF) else Color(0x18000000)
-    val idleTint = if (Pal.isDark) Color(0xFFB4BDCB) else Color(0xFF4B5563)
+    val barBg = if (Pal.isDark) Color(0xF0172542) else Color(0xF5F4F8FF)
+    val barBorder = MaterialTheme.colorScheme.primary.copy(alpha = if (Pal.isDark) 0.42f else 0.28f)
+    val idleTint = if (Pal.isDark) Color(0xFFB8C9E8) else Color(0xFF475569)
+    val uploadBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+    )
     Box(
         modifier
             .fillMaxWidth()
             .clip(barShape)
             .background(barBg)
-            .border(0.75.dp, barBorder, barShape)
+            .border(0.85.dp, barBorder, barShape)
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -423,12 +414,12 @@ private fun PillBar(sel: Int, onSel: (Int) -> Unit, modifier: Modifier) {
                     ) {
                         Box(
                             Modifier
-                                .size(42.dp, 34.dp)
+                                .size(44.dp, 35.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .background(uploadBrush),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(t.activeIcon, t.label, tint = Color.Black, modifier = Modifier.size(22.dp))
+                            Icon(t.activeIcon, t.label, tint = Color.White, modifier = Modifier.size(22.dp))
                         }
                     }
                 } else {

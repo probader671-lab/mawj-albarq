@@ -73,15 +73,15 @@ private data class ReadCacheResult(
  * locally in SimpleCache, it resumes from that exact byte offset instead of restarting.
  */
 object MediaCache {
-    private const val DEFAULT_LOOKAHEAD = 12
-    private const val FAST_START_COUNT = 3
-    private const val FAST_START_BYTES = 1_536L * 1024 // 1.5 MB quick-start pass
-    private const val CHUNK_BYTES = 2L * 1024 * 1024 // 2 MB incremental committed chunks
-    private const val IMMEDIATE_TIER_COUNT = 4
-    private const val IMMEDIATE_MP4_BYTES = 35L * 1024 * 1024
-    private const val LOOKAHEAD_MP4_BYTES = 10L * 1024 * 1024
-    private const val IMMEDIATE_HLS_SEGMENTS = 4
-    private const val LOOKAHEAD_HLS_SEGMENTS = 2
+    private const val DEFAULT_LOOKAHEAD = 6
+    private const val FAST_START_COUNT = 2
+    private const val FAST_START_BYTES = 768L * 1024 // 768 KB quick-start pass
+    private const val CHUNK_BYTES = 512L * 1024 // 512 KB incremental committed chunks for responsive yielding
+    private const val IMMEDIATE_TIER_COUNT = 2
+    private const val IMMEDIATE_MP4_BYTES = 4L * 1024 * 1024
+    private const val LOOKAHEAD_MP4_BYTES = 1_536L * 1024
+    private const val IMMEDIATE_HLS_SEGMENTS = 2
+    private const val LOOKAHEAD_HLS_SEGMENTS = 1
     private const val MP4_TAIL_BYTES = 256L * 1024
     private const val HLS_SEGMENT_MAX_BYTES = 2L * 1024 * 1024
     private const val RECORD_TTL_MS = 24L * 60 * 60 * 1000
@@ -114,24 +114,36 @@ object MediaCache {
     private var activePlaybackUrl: String? = null
     @Volatile
     private var activePlaybackReady: Boolean = true
+    @Volatile
+    private var activeNeedsBandwidth: Boolean = false
 
-    fun setActivePlayback(url: String?, ready: Boolean) {
+    fun setActivePlayback(url: String?, ready: Boolean, needsBandwidth: Boolean = !ready) {
         activePlaybackUrl = url
         activePlaybackReady = ready
+        activeNeedsBandwidth = needsBandwidth
+    }
+
+    private suspend fun waitForBandwidth() {
+        var waited = 0L
+        while ((!activePlaybackReady || activeNeedsBandwidth) && waited < 10_000L) {
+            coroutineContext.ensureActive()
+            delay(180)
+            waited += 180
+        }
     }
 
     private fun upstreamHttpFactory(): DefaultHttpDataSource.Factory = DefaultHttpDataSource.Factory()
         .setUserAgent("MawjAlbarq/1.0 (Linux; Android)")
         .setAllowCrossProtocolRedirects(true)
-        .setConnectTimeoutMs(15_000)
-        .setReadTimeoutMs(25_000)
+        .setConnectTimeoutMs(10_000)
+        .setReadTimeoutMs(15_000)
 
     fun cacheFactory(ctx: Context): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache(ctx))
         .setUpstreamDataSourceFactory(DefaultDataSource.Factory(ctx.applicationContext, upstreamHttpFactory()))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    /** Normal media goes through the disk cache; vcdn.me playlists & test mode bypass it so short-lived tokens never stale. */
+    /** Cache MP4 and HLS media segments; only bypass dynamic playlist manifests so tokens stay fresh without breaking caching. */
     fun factory(ctx: Context): DataSource.Factory {
         val cached = cacheFactory(ctx)
         val plain = DefaultDataSource.Factory(ctx.applicationContext, upstreamHttpFactory())
@@ -145,8 +157,9 @@ object MediaCache {
         override fun open(dataSpec: DataSpec): Long {
             val uriStr = dataSpec.uri.toString()
             val host = dataSpec.uri.host?.lowercase().orEmpty()
-            val bypass = VcdnMode.on || host.endsWith("vcdn.me") || uriStr.contains("vcdn.me", ignoreCase = true)
-            cur = if (bypass) plain else cached
+            val isDynamicManifest = uriStr.contains(".m3u8", ignoreCase = true) ||
+                (host.endsWith("vcdn.me") && uriStr.contains("/playback/", ignoreCase = true))
+            cur = if (isDynamicManifest) plain else cached
             opened = true
             return cur.open(dataSpec)
         }
@@ -196,7 +209,7 @@ object MediaCache {
         ensureLoaded(appCtx)
 
         val upcoming = videos.drop((currentIndex + 1).coerceAtLeast(0))
-            .filter { it.url.startsWith("http") && !Media.isVcdn(it.url) }
+            .filter { it.url.startsWith("http") && (!Media.isVcdn(it.url) || VcdnMode.on) }
             .take(lookahead)
         if (upcoming.isEmpty()) return@withContext
 
@@ -213,61 +226,52 @@ object MediaCache {
         val dataSourceFactory = cacheFactory(appCtx)
         val diskCache = cache(appCtx)
 
-        // Yield briefly while the active player is still fetching its initial frames so prefetch doesn't starve it
-        var yieldMs = 0L
-        while (!activePlaybackReady && yieldMs < 4000L) {
-            coroutineContext.ensureActive()
-            delay(200)
-            yieldMs += 200
-        }
+        waitForBandwidth()
 
-        // Pass 1: Lightweight fast-start on +1..+3 (resumes from partial bytes if present)
+        // Pass 1: Lightweight fast-start on +1..+2 (resumes from partial bytes if present)
         for (v in upcoming.take(FAST_START_COUNT)) {
             coroutineContext.ensureActive()
+            waitForBandwidth()
             warmSingleVideo(
                 ctx = appCtx,
                 dataSourceFactory = dataSourceFactory,
                 diskCache = diskCache,
                 video = v,
                 mp4TargetBytes = FAST_START_BYTES,
-                hlsSegmentsToWarm = 1
+                hlsSegmentsToWarm = 1,
+                warmTail = false
             )
         }
 
-        // Pass 2A: Resume +1..+4 from exact cached offset until full file (up to 35 MB)
+        // Pass 2A: Resume +1..+2 up to 4 MB
         for (v in upcoming.take(IMMEDIATE_TIER_COUNT)) {
             coroutineContext.ensureActive()
+            waitForBandwidth()
             warmSingleVideo(
                 ctx = appCtx,
                 dataSourceFactory = dataSourceFactory,
                 diskCache = diskCache,
                 video = v,
                 mp4TargetBytes = IMMEDIATE_MP4_BYTES,
-                hlsSegmentsToWarm = IMMEDIATE_HLS_SEGMENTS
+                hlsSegmentsToWarm = IMMEDIATE_HLS_SEGMENTS,
+                warmTail = true
             )
         }
 
-        // Pass 2B: Resume +5..+12 (bounded 2 workers) up to 10 MB each
+        // Pass 2B: Resume remaining clips sequentially up to 1.5 MB each without starving playback
         val secondary = upcoming.drop(IMMEDIATE_TIER_COUNT)
-        if (secondary.isNotEmpty()) {
-            val sem = Semaphore(permits = 2)
-            coroutineScope {
-                secondary.map { v ->
-                    async(Dispatchers.IO) {
-                        sem.withPermit {
-                            coroutineContext.ensureActive()
-                            warmSingleVideo(
-                                ctx = appCtx,
-                                dataSourceFactory = dataSourceFactory,
-                                diskCache = diskCache,
-                                video = v,
-                                mp4TargetBytes = LOOKAHEAD_MP4_BYTES,
-                                hlsSegmentsToWarm = LOOKAHEAD_HLS_SEGMENTS
-                            )
-                        }
-                    }
-                }.awaitAll()
-            }
+        for (v in secondary) {
+            coroutineContext.ensureActive()
+            waitForBandwidth()
+            warmSingleVideo(
+                ctx = appCtx,
+                dataSourceFactory = dataSourceFactory,
+                diskCache = diskCache,
+                video = v,
+                mp4TargetBytes = LOOKAHEAD_MP4_BYTES,
+                hlsSegmentsToWarm = LOOKAHEAD_HLS_SEGMENTS,
+                warmTail = false
+            )
         }
     }
 
@@ -309,14 +313,15 @@ object MediaCache {
         diskCache: SimpleCache,
         video: Video,
         mp4TargetBytes: Long,
-        hlsSegmentsToWarm: Int
+        hlsSegmentsToWarm: Int,
+        warmTail: Boolean
     ) {
         val resolvedUrl = Media.playUrl(video.url, video.duration)
         if (!resolvedUrl.startsWith("http") || resolvedUrl == activePlaybackUrl) return
 
-        val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true)
+        val isHls = resolvedUrl.contains(".m3u8", ignoreCase = true) || Media.isVcdn(resolvedUrl)
         if (isAlreadyWarmed(diskCache, video.id, resolvedUrl, isHls, mp4TargetBytes)) {
-            if (!isHls && !isTailWarmed(video.id, resolvedUrl)) {
+            if (warmTail && !isHls && !isTailWarmed(video.id, resolvedUrl)) {
                 val tail = warmMp4Tail(dataSourceFactory, resolvedUrl)
                 if (tail > 0L) {
                     val prevBytes = cachedPrefixBytes(diskCache, resolvedUrl)
@@ -371,6 +376,7 @@ object MediaCache {
             if (currentPos < mp4TargetBytes) {
                 while (currentPos < mp4TargetBytes && !hitEof) {
                     coroutineContext.ensureActive()
+                    waitForBandwidth()
                     val stepMax = minOf(CHUNK_BYTES, mp4TargetBytes - currentPos)
                     val res = readFromOffsetIntoCache(
                         factory = dataSourceFactory,
@@ -383,7 +389,7 @@ object MediaCache {
                     val updatedPrefix = maxOf(currentPos + res.bytes, cachedPrefixBytes(diskCache, resolvedUrl))
                     if (hitEof && updatedPrefix > 0L) {
                         tailSuccess = true
-                    } else if (!tailSuccess && updatedPrefix > 0L) {
+                    } else if (warmTail && !tailSuccess && updatedPrefix > 0L) {
                         tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
                     }
                     if (res.bytes > 0L || hitEof) {
@@ -404,7 +410,7 @@ object MediaCache {
                         break
                     }
                 }
-            } else if (!tailSuccess) {
+            } else if (warmTail && !tailSuccess) {
                 tailSuccess = warmMp4Tail(dataSourceFactory, resolvedUrl) > 0L
                 if (tailSuccess) {
                     recordWarmup(
@@ -469,8 +475,8 @@ object MediaCache {
         runCatching {
             val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "HEAD"
-                connectTimeout = 6000
-                readTimeout = 6000
+                connectTimeout = 3000
+                readTimeout = 3000
             }
             try {
                 if (conn.responseCode in 200..299) conn.getHeaderFieldLong("Content-Length", -1L) else -1L
@@ -491,9 +497,10 @@ object MediaCache {
         masterUrl: String,
         segmentsToWarm: Int
     ): Pair<Long, Boolean> {
+        val plainFactory = upstreamHttpFactory()
         var totalBytes = 0L
         val masterRes = readFromOffsetIntoCache(
-            factory = dataSourceFactory,
+            factory = plainFactory,
             url = masterUrl,
             offset = 0L,
             maxBytes = 512L * 1024,
@@ -510,8 +517,9 @@ object MediaCache {
 
         if (variantUrl != null) {
             coroutineContext.ensureActive()
+            waitForBandwidth()
             val varRes = readFromOffsetIntoCache(
-                factory = dataSourceFactory,
+                factory = plainFactory,
                 url = variantUrl,
                 offset = 0L,
                 maxBytes = 1024L * 1024,
@@ -530,6 +538,7 @@ object MediaCache {
         val (initMapUrl, segmentUrls) = extractSegments(playlistUrl, playlistText, segmentsToWarm)
         if (initMapUrl != null) {
             coroutineContext.ensureActive()
+            waitForBandwidth()
             val mapRes = readFromOffsetIntoCache(
                 factory = dataSourceFactory,
                 url = initMapUrl,
@@ -543,6 +552,7 @@ object MediaCache {
         var warmedSegs = 0
         for (segUrl in segmentUrls) {
             coroutineContext.ensureActive()
+            waitForBandwidth()
             val segRes = readFromOffsetIntoCache(
                 factory = dataSourceFactory,
                 url = segUrl,
@@ -611,7 +621,7 @@ object MediaCache {
     }
 
     private suspend fun readFromOffsetIntoCache(
-        factory: CacheDataSource.Factory,
+        factory: DataSource.Factory,
         url: String,
         offset: Long,
         maxBytes: Long,

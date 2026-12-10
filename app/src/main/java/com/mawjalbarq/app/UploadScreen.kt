@@ -958,22 +958,27 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء", fontFamily = Cairo) } }
         )
         val go: () -> Unit = {
-            val src = checkNotNull(uri); val tTitle = title.trim(); val tDesc = desc.trim(); busy = true
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            scope.launch {
-                try {
-                    status = "جارٍ التحقق من الفيديو..."
-                    val meta = withContext(Dispatchers.IO) { readMeta(ctx, src) }
-                    val needsArchive = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MAX_CLOUDINARY)
-                    if (needsArchive && archiveApprovedUri != src) { busy = false; status = ""; askArchive = true; return@launch }
-                    val allowPublicArchive = needsArchive && archiveApprovedUri == src
-                    archiveApprovedUri = null
-                    UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, allowPublicArchive) { Feed.load(); onDone() }
-                    title = ""; desc = ""; uri = null
-                    status = "تم النشر في الخلفية! جارٍ تجهيز ورفع المقطع..."
-                    android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
-                } catch (e: Exception) { status = "حدث خطأ غير متوقع" }
-                busy = false
+            if (App.isDemo) {
+                status = "رفع الفيديو للخادم يتطلب تسجيل الدخول بحساب حقيقي"
+                android.widget.Toast.makeText(ctx, "رفع الفيديو للخادم يتطلب حساباً حقيقياً", android.widget.Toast.LENGTH_LONG).show()
+            } else {
+                val src = checkNotNull(uri); val tTitle = title.trim(); val tDesc = desc.trim(); busy = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                scope.launch {
+                    try {
+                        status = "جارٍ التحقق من الفيديو..."
+                        val meta = withContext(Dispatchers.IO) { readMeta(ctx, src) }
+                        val needsArchive = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MAX_CLOUDINARY)
+                        if (needsArchive && archiveApprovedUri != src) { busy = false; status = ""; askArchive = true; return@launch }
+                        val allowPublicArchive = needsArchive && archiveApprovedUri == src
+                        archiveApprovedUri = null
+                        UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, allowPublicArchive) { Feed.load(); onDone() }
+                        title = ""; desc = ""; uri = null
+                        status = "تم النشر في الخلفية! جارٍ تجهيز ورفع المقطع..."
+                        android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) { status = "حدث خطأ غير متوقع" }
+                    busy = false
+                }
             }
         }
         LaunchedEffect(archiveApprovedUri) { if (archiveApprovedUri != null && archiveApprovedUri == uri && !busy) go() }

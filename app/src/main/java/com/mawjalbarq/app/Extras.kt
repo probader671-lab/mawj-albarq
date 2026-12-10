@@ -16,7 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.*
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,10 +71,14 @@ object Watch {
 /* ---------- stories ---------- */
 data class Story(val id: String, val userId: String, val author: String, val avatar: String?, val image: String, val caption: String)
 
+object DemoStories {
+    val items = mutableStateListOf<Story>()
+    fun clear() = items.clear()
+}
+
 suspend fun loadStories(): List<Story> {
     val (c, t) = api("GET", "/rest/v1/stories?select=id,user_id,media_url,caption,media_type,profiles!stories_user_id_fkey(full_name,avatar_url)&is_deleted=eq.false&expires_at=gt.${java.time.Instant.now()}&order=created_at.desc&limit=60")
-    if (c != 200) return emptyList()
-    return try {
+    val remote = if (c != 200) emptyList() else try {
         val a = JSONArray(t)
         (0 until a.length()).mapNotNull {
             val o = a.getJSONObject(it); if (o.optString("media_type", "image") == "video") return@mapNotNull null
@@ -81,6 +87,7 @@ suspend fun loadStories(): List<Story> {
                 if (p == null || p.isNull("avatar_url")) null else p.optString("avatar_url"), o.getString("media_url"), if (o.isNull("caption")) "" else o.optString("caption"))
         }
     } catch (e: Exception) { emptyList() }
+    return if (App.isDemo && DemoStories.items.isNotEmpty()) DemoStories.items.toList() + remote else remote
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -100,27 +107,38 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
     if (storiesLoading && stories.isEmpty()) {
         StoriesSkeletonItems(tallCards)
     } else if (tallCards) {
+        val storyBorder = Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.68f)
+            )
+        )
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 Box(
                     Modifier
-                        .size(104.dp, 184.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(110.dp, 184.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                        .border(1.25.dp, storyBorder, RoundedCornerShape(18.dp))
                         .clickable { if (App.loggedIn) adding = true else onNeedLogin() }
+                        .testTag("story_create_card")
                 ) {
                     Column(Modifier.fillMaxSize()) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(0.68f)
+                                .weight(0.66f)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), MaterialTheme.colorScheme.surface)
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
+                                            MaterialTheme.colorScheme.surface
+                                        )
                                     )
                                 ),
                             contentAlignment = Alignment.Center
@@ -129,21 +147,31 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
                             if (av != null) {
                                 AsyncImage(av, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             } else {
-                                Avatar(null, App.name.ifBlank { "م" }, 52)
+                                Box(
+                                    Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .border(1.5.dp, storyBorder, CircleShape)
+                                        .padding(3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Avatar(null, App.name.ifBlank { "م" }, 52)
+                                }
                             }
                         }
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .weight(0.32f)
+                                .weight(0.34f)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(top = 14.dp, start = 6.dp, end = 6.dp, bottom = 6.dp),
+                                .padding(top = 15.dp, start = 6.dp, end = 6.dp, bottom = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 "إنشاء قصة",
-                                color = Color.White,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
                                 fontFamily = Cairo,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1
@@ -153,26 +181,111 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
                     Box(
                         Modifier
                             .align(Alignment.Center)
-                            .offset(y = 32.dp)
-                            .size(36.dp)
+                            .offset(y = 28.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .padding(3.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                                )
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.Add, "إنشاء قصة", tint = Color.Black, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Filled.ArrowUpward, "إنشاء قصة", tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            if (stories.isEmpty()) {
+                item {
+                    Box(
+                        Modifier
+                            .size(204.dp, 184.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.40f),
+                                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                                    )
+                                ),
+                                RoundedCornerShape(18.dp)
+                            )
+                            .clickable { if (App.loggedIn) adding = true else onNeedLogin() }
+                            .padding(14.dp)
+                    ) {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "شارك لحظتك اليوم",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = Cairo
+                                )
+                                Text(
+                                    "تظهر قصص المبدعين هنا بالصور لمدة ٢٤ ساعة",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontFamily = Tajawal,
+                                    maxLines = 2
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
+                                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    "أضف قصتك الآن",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = Cairo
+                                )
+                            }
+                        }
                     }
                 }
             }
             items(stories.distinctBy { it.userId }) { s ->
                 Box(
                     Modifier
-                        .size(104.dp, 184.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .size(110.dp, 184.dp)
+                        .clip(RoundedCornerShape(18.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        .border(1.dp, storyBorder, RoundedCornerShape(18.dp))
                         .clickable { viewing = stories.indexOfFirst { it.userId == s.userId } }
                 ) {
                     AsyncImage(s.image, s.author, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -208,19 +321,159 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
             }
         }
     } else {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+        val storyRing = Brush.sweepGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary,
+                LampYellow,
+                MaterialTheme.colorScheme.secondary,
+                MaterialTheme.colorScheme.primary
+            )
+        )
+        val userRing = Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.secondary
+            )
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(bottom = 6.dp)
+        ) {
             item {
-                Column(Modifier.clickable { if (App.loggedIn) adding = true else onNeedLogin() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(Color(0xFF1E222B)).border(2.dp, MaterialTheme.colorScheme.secondary, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("+", color = MaterialTheme.colorScheme.secondary, fontSize = 28.sp)
+                Column(
+                    Modifier
+                        .clickable { if (App.loggedIn) adding = true else onNeedLogin() }
+                        .testTag("story_create_circle"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier.size(68.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, userRing, CircleShape)
+                                .padding(2.5.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (App.avatar != null) {
+                                AsyncImage(
+                                    App.avatar,
+                                    App.name,
+                                    Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Avatar(null, App.name.ifBlank { "أنت" }, 56)
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 2.dp, y = 2.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(WatchCardBg)
+                                .padding(2.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.ArrowUpward,
+                                "إنشاء قصة",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
-                    Text("قصتك", color = Color.White, fontSize = 11.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "قصتك",
+                        color = WatchTextMain,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = Cairo,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (stories.isEmpty()) {
+                item {
+                    Column(
+                        Modifier
+                            .clickable { if (App.loggedIn) adding = true else onNeedLogin() }
+                            .testTag("story_empty_invite_circle"),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                .border(
+                                    1.25.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Filled.AutoAwesome,
+                                null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "شارك لحظتك",
+                            color = WatchTextSec,
+                            fontSize = 11.5.sp,
+                            fontFamily = Cairo,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             items(stories.distinctBy { it.userId }) { s ->
-                Column(Modifier.clickable { viewing = stories.indexOfFirst { it.userId == s.userId } }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp)) { Avatar(s.avatar, s.author, 58) }
-                    Text(s.author.take(10), color = Color.White, fontSize = 11.sp, maxLines = 1)
+                Column(
+                    Modifier
+                        .clickable { viewing = stories.indexOfFirst { it.userId == s.userId } }
+                        .testTag("story_circle_${s.userId}"),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        Modifier
+                            .size(68.dp)
+                            .clip(CircleShape)
+                            .border(2.5.dp, storyRing, CircleShape)
+                            .padding(3.dp)
+                            .clip(CircleShape)
+                            .background(WatchCardBg)
+                            .padding(2.dp)
+                    ) {
+                        Avatar(s.avatar, s.author, 58)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        s.author.take(10),
+                        color = WatchTextMain,
+                        fontSize = 11.5.sp,
+                        fontFamily = Cairo,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -264,6 +517,23 @@ fun StoriesStrip(onNeedLogin: () -> Unit, tallCards: Boolean = false) {
             Button(enabled = img != null && !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 busy = true
                 scope.launch {
+                    if (App.isDemo) {
+                        DemoStories.items.add(
+                            0,
+                            Story(
+                                id = "demo_story_${System.currentTimeMillis()}",
+                                userId = App.userId ?: App.DEMO_USER_ID,
+                                author = App.name.ifBlank { "حساب تجريبي" },
+                                avatar = App.avatar,
+                                image = img!!.toString(),
+                                caption = cap.trim()
+                            )
+                        )
+                        stories = loadStories()
+                        adding = false
+                        busy = false
+                        return@launch
+                    }
                     val url = uploadImageToCloud(ctx, img!!)
                     if (url != null) {
                         val exp = java.time.Instant.now().plusSeconds(86400).toString()
@@ -338,7 +608,7 @@ fun SuggestionsScreen(onBack: () -> Unit) {
                 publishedNotice = false
                 scope.launch {
                     val b = JSONObject().put("content", t)
-                    App.userId?.let { b.put("user_id", it) }
+                    if (!App.isDemo) App.userId?.let { b.put("user_id", it) }
                     val (c, _) = api("POST", "/rest/v1/suggestions", b.toString())
                     publishing = false
                     if (c in 200..299) {

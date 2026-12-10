@@ -50,8 +50,8 @@ object Pal {
     var lock by mutableIntStateOf(0)
     val isDark get() = dark || lock > 0
 }
-val Ink: Color get() = if (Pal.isDark) Color.White else Color(0xFF111827)
-val PageBg: Color get() = if (Pal.isDark) Color.Black else Color(0xFFF2F4F8)
+val Ink: Color get() = if (Pal.isDark) Color(0xFFF4F7FD) else Color(0xFF0F172A)
+val PageBg: Color get() = if (Pal.isDark) Color(0xFF101B33) else Color(0xFFE9EFFA)
 val LampYellow = Color(0xFFFFD21F)
 val LampYellowInk: Color get() = if (Pal.isDark) Color(0xFFFFD21F) else Color(0xFFD99B00)
 
@@ -75,12 +75,33 @@ fun MawjTheme(accent: Accent, content: @Composable () -> Unit) {
         }
     }
     val scheme = if (!dark) lightColorScheme(
-        primary = accent.main, secondary = accent.second, tertiary = accent.second, onPrimary = Color.Black,
-        background = Color(0xFFF2F4F8), surface = Color(0xFFFFFFFF), surfaceVariant = Color(0xFFE6EAF2), outline = Color(0xFFC5CCD8),
-        onSurfaceVariant = Color(0xFF596275), primaryContainer = Color(0xFFE8EDF7), onBackground = Color(0xFF111827), onSurface = Color(0xFF111827),
+        primary = accent.main,
+        secondary = accent.second,
+        tertiary = accent.second,
+        onPrimary = Color.White,
+        background = Color(0xFFE9EFFA),
+        surface = Color(0xFFFFFFFF),
+        surfaceVariant = Color(0xFFDCE6F7),
+        outline = Color(0xFFAEBFD9),
+        onSurfaceVariant = Color(0xFF475569),
+        primaryContainer = Color(0xFFD9E6FD),
+        secondaryContainer = Color(0xFFD2F4EA),
+        onBackground = Color(0xFF0F172A),
+        onSurface = Color(0xFF0F172A),
     ) else darkColorScheme(
-        primary = accent.main, secondary = accent.second, tertiary = accent.second,
-        background = Color(0xFF0E131B), surface = Color(0xFF141A24), surfaceVariant = Color(0xFF1D2634), outline = Color(0xFF313D50), onSurfaceVariant = Color(0xFFAAB4C4), primaryContainer = Color(0xFF18202C), onBackground = Color.White, onSurface = Color.White,
+        primary = accent.main,
+        secondary = accent.second,
+        tertiary = accent.second,
+        onPrimary = Color(0xFF0B1426),
+        background = Color(0xFF101B33),
+        surface = Color(0xFF192848),
+        surfaceVariant = Color(0xFF23365E),
+        outline = Color(0xFF3E588C),
+        onSurfaceVariant = Color(0xFFBDCCE6),
+        primaryContainer = Color(0xFF1F3259),
+        secondaryContainer = Color(0xFF163B4B),
+        onBackground = Color(0xFFF4F7FD),
+        onSurface = Color(0xFFF4F7FD),
     )
     MaterialTheme(colorScheme = scheme, typography = Typography(
         bodyLarge = TextStyle(fontFamily = Tajawal), bodyMedium = TextStyle(fontFamily = Tajawal),

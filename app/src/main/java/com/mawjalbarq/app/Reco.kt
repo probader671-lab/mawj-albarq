@@ -72,7 +72,7 @@ object Reco {
     // ---- loading ----
     suspend fun ensureLoaded() {
         val u = App.userId
-        if (u == null) { loadedFor = null; sig.clear(); taste.clear(); return }
+        if (u == null || App.isDemo) { loadedFor = u; sig.clear(); taste.clear(); return }
         if (loadedFor == u) return
         sig.clear(); taste.clear()
         try {
@@ -143,6 +143,7 @@ object Reco {
     private fun bump(key: String, d: Float) { taste[key] = ((taste[key] ?: 0f) + d).coerceIn(-10f, 10f) }
 
     private fun persist(vid: String, s: Sig, keys: List<String>) {
+        if (App.isDemo) return
         val u = App.userId ?: return
         CoroutineScope(Dispatchers.IO).launch {
             val b = JSONObject().put("user_id", u).put("video_id", vid).put("watch_ms", s.watchMs).put("completed", s.completed)
@@ -197,6 +198,7 @@ object Reco {
     }
 
     private fun persistTaste(keys: List<String>) {
+        if (App.isDemo) return
         val u = App.userId ?: return
         CoroutineScope(Dispatchers.IO).launch {
             val arr = JSONArray(); val now = java.time.Instant.now().toString()

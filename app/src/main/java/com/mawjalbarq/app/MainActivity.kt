@@ -36,7 +36,18 @@ class MainActivity : ComponentActivity() {
                     TermsGate(onAccept = { initializeApp(); accepted = true }, onExit = { finish() })
                 } else {
                     LaunchedEffect(Unit) { Feed.load() }
-                    AppRoot(prefs)
+                    var entered by remember { mutableStateOf(false) }
+                    androidx.compose.animation.Crossfade(
+                        targetState = entered,
+                        animationSpec = androidx.compose.animation.core.tween(320),
+                        label = "splashToApp"
+                    ) { ready ->
+                        if (!ready) {
+                            SplashScreen(onDone = { entered = true })
+                        } else {
+                            AppRoot(prefs)
+                        }
+                    }
                 }
             }
         }

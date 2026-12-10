@@ -249,7 +249,7 @@ fun BoxScope.TikTokClipOverlay(
                         .clickable(onClick = onFollow),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.Add, "متابعة", tint = Color.White, modifier = Modifier.size(12.dp))
+                    Icon(Icons.Filled.ArrowUpward, "متابعة", tint = Color.White, modifier = Modifier.size(12.dp))
                 }
             }
         }

@@ -56,11 +56,18 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
     var muted by remember { mutableStateOf(false) }
     var mp4Tried by remember { mutableStateOf(false) }
     val player = remember {
-        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), false)
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx))).build().apply {
-            repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true
-            setMediaItem(Media.buildItem(v)); prepare()
-        }
+        MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), false, needsBandwidth = true)
+        ExoPlayer.Builder(ctx)
+            .setLoadControl(Media.playerLoadControl())
+            .setTrackSelector(Media.adaptiveTrackSelector(ctx))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(MediaCache.factory(ctx)))
+            .build()
+            .apply {
+                setAudioAttributes(Media.mediaAudioAttributes(), true)
+                setHandleAudioBecomingNoisy(true)
+                repeatMode = Player.REPEAT_MODE_ONE; playWhenReady = true
+                setMediaItem(Media.buildItem(v)); prepare()
+            }
     }
     // Leaving the app pauses the video so it does not keep playing in the background; coming back resumes it
     var pausedByLife by remember { mutableStateOf(false) }
@@ -83,9 +90,22 @@ fun PortraitPlayer(v: Video, onClose: () -> Unit) {
         val l = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 firstFrame = true; failed = false; buffering = false
-                MediaCache.setActivePlayback(Media.playUrl(v.url, v.duration), true)
+                MediaCache.setActivePlayback(
+                    Media.playUrl(v.url, v.duration),
+                    ready = true,
+                    needsBandwidth = (player.bufferedPosition - player.currentPosition) < 8_000L
+                )
             }
-            override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING }
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == Player.STATE_BUFFERING
+                val activeUrl = Media.playUrl(v.url, v.duration)
+                val bufAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)
+                MediaCache.setActivePlayback(
+                    activeUrl,
+                    ready = firstFrame && state != Player.STATE_BUFFERING,
+                    needsBandwidth = state == Player.STATE_BUFFERING || bufAhead < 8_000L
+                )
+            }
             override fun onPlayerError(error: PlaybackException) {
                 val uri = player.currentMediaItem?.localConfiguration?.uri?.toString()
                 val fallback = uri?.let { Media.mp4Url(it) }

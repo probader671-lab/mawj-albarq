@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
@@ -72,6 +72,19 @@ object ProfileCache {
 }
 
 suspend fun loadProfile(id: String): ProfileData? {
+    if (App.isDemo && id == App.userId) {
+        return ProfileData(
+            id = id,
+            name = App.name.ifBlank { "حساب تجريبي" },
+            bio = App.bio,
+            avatar = App.avatar,
+            videos = emptyList(),
+            followers = 0,
+            following = Feed.following.size,
+            publicId = App.publicId.ifBlank { "DEMO-2026" },
+            banner = App.banner
+        )
+    }
     val (c, t) = api("GET", "/rest/v1/profiles?id=eq.$id&select=id,full_name,bio,avatar_url,banner_url,verified,followers_count,following_count,public_id")
     if (c != 200) return null
     val (c2, t2) = api("GET", "/rest/v1/videos?user_id=eq.$id&status=eq.ready&deleted=eq.false${VcdnMode.filter()}&select=id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count&order=created_at.desc,id.desc&limit=60")
@@ -298,6 +311,7 @@ fun FollowersSheet(userId: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<ProfileRow>?>(null) }
     LaunchedEffect(userId) {
+        if (App.isDemo && userId == App.userId) { rows = emptyList(); return@LaunchedEffect }
         val (c, t) = api("GET", "/rest/v1/follows?following_id=eq.$userId&select=follower_id&limit=200")
         val ids = if (c == 200) try { val a = org.json.JSONArray(t); (0 until a.length()).map { a.getJSONObject(it).getString("follower_id") } } catch (_: Exception) { emptyList() } else emptyList()
         if (ids.isEmpty()) { rows = emptyList(); return@LaunchedEffect }
@@ -358,7 +372,7 @@ private fun ProfileEmptyVideos(
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = Cairo, fontSize = 14.sp)
         if (actionLabel != null && onAction != null) {
             FilledTonalButton(onClick = onAction, shape = RoundedCornerShape(50)) {
-                Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.ArrowUpward, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(actionLabel, fontFamily = Cairo, fontSize = 13.sp)
             }
@@ -529,10 +543,16 @@ fun EditProfileSheet(cur: ProfileData, onDone: (Boolean) -> Unit) {
     var previewEnlarged by remember { mutableStateOf(false) }
 
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u, 512)?.let { avatar = it }; busy = false } }
+        if (u != null) {
+            if (App.isDemo) { avatar = u.toString(); return@rememberLauncherForActivityResult }
+            busy = true; scope.launch { uploadImageToCloud(ctx, u, 512)?.let { avatar = it }; busy = false }
+        }
     }
     val pickBanner = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u != null) { busy = true; scope.launch { uploadImageToCloud(ctx, u, 1280)?.let { banner = it }; busy = false } }
+        if (u != null) {
+            if (App.isDemo) { banner = u.toString(); return@rememberLauncherForActivityResult }
+            busy = true; scope.launch { uploadImageToCloud(ctx, u, 1280)?.let { banner = it }; busy = false }
+        }
     }
 
     if (previewEnlarged) {
@@ -715,6 +735,16 @@ fun EditProfileSheet(cur: ProfileData, onDone: (Boolean) -> Unit) {
                 onClick = {
                     busy = true
                     scope.launch {
+                        if (App.isDemo) {
+                            App.name = name.trim()
+                            App.bio = bio.trim()
+                            App.banner = banner
+                            if (avatar != null) App.avatar = avatar
+                            App.save()
+                            busy = false
+                            onDone(true)
+                            return@launch
+                        }
                         val b = JSONObject()
                             .put("full_name", name.trim())
                             .put("bio", bio.trim())

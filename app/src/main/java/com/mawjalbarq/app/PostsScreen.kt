@@ -47,6 +47,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,7 +87,18 @@ data class Post(
 
 private const val POSTS_PAGE = 30
 
-private val FeedSeparatorColor: Color get() = if (Pal.isDark) Color(0xFF070A0F) else Color(0xFFDDE2EA)
+object DemoPosts {
+    val items = mutableStateListOf<Post>()
+    val comments = mutableStateMapOf<String, List<Comment>>()
+    val likedIds = mutableStateMapOf<String, Boolean>()
+    fun clear() {
+        items.clear()
+        comments.clear()
+        likedIds.clear()
+    }
+}
+
+private val FeedSeparatorColor: Color get() = if (Pal.isDark) Color(0xFF13203C) else Color(0xFFDDE6F5)
 private val GalleryGreen = Color(0xFF45BD62)
 
 private fun formatRelativeTime(iso: String): String {
@@ -123,7 +135,7 @@ suspend fun loadPosts(after: Post? = null): List<Post>? {
         val me = App.userId
         // which of these posts did I like: one extra query for the page, not an embedded row per like
         val likedByMe = HashSet<String>()
-        if (me != null && a.length() > 0) {
+        if (me != null && !App.isDemo && a.length() > 0) {
             val ids = (0 until a.length()).joinToString(",") { a.getJSONObject(it).getString("id") }
             val (lc, lt) = api("GET", "/rest/v1/post_likes?user_id=eq.$me&post_id=in.($ids)&select=post_id")
             if (lc == 200) try { val b = JSONArray(lt); for (i in 0 until b.length()) likedByMe.add(b.getJSONObject(i).getString("post_id")) } catch (_: Exception) {}
@@ -131,13 +143,16 @@ suspend fun loadPosts(after: Post? = null): List<Post>? {
         fun cnt(o: JSONObject, k: String) = o.optJSONArray(k)?.optJSONObject(0)?.optInt("count", 0) ?: 0
         (0 until a.length()).map {
             val o = a.getJSONObject(it)
+            val id = o.getString("id")
             val pr = o.optJSONObject("profiles")
             val mediaType = o.optString("media_type", "none")
             val mediaUrl = if (o.isNull("media_url")) null else o.optString("media_url").ifBlank { null }
             val thumbUrl = if (o.isNull("thumbnail_url")) null else o.optString("thumbnail_url").ifBlank { null }
             val videoId = if (o.isNull("video_id")) null else o.optString("video_id").ifBlank { null }
+            val demoLiked = App.isDemo && DemoPosts.likedIds[id] == true
+            val demoExtraComments = if (App.isDemo) DemoPosts.comments[id]?.size ?: 0 else 0
             Post(
-                id = o.getString("id"),
+                id = id,
                 userId = o.optString("user_id"),
                 text = if (o.isNull("content")) "" else o.optString("content"),
                 mediaType = mediaType,
@@ -147,9 +162,9 @@ suspend fun loadPosts(after: Post? = null): List<Post>? {
                 author = pr?.optString("full_name").orEmpty().ifBlank { "مستخدم" },
                 avatar = if (pr == null || pr.isNull("avatar_url")) null else pr.optString("avatar_url").ifBlank { null },
                 verified = pr?.optBoolean("verified", false) ?: false,
-                likes = cnt(o, "post_likes"),
-                liked = likedByMe.contains(o.getString("id")),
-                comments = cnt(o, "post_comments"),
+                likes = cnt(o, "post_likes") + if (demoLiked) 1 else 0,
+                liked = likedByMe.contains(id) || demoLiked,
+                comments = cnt(o, "post_comments") + demoExtraComments,
                 pinned = o.optBoolean("pinned", false),
                 at = formatRelativeTime(o.optString("created_at")),
                 ts = o.optString("created_at")
@@ -206,8 +221,18 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
         scope.launch {
             refreshing = true
             val r = loadPosts()
-            if (r == null) failed = true else {
-                posts = r
+            if (r == null) {
+                if (App.isDemo && DemoPosts.items.isNotEmpty()) {
+                    posts = DemoPosts.items.toList()
+                    failed = false
+                } else {
+                    failed = true
+                }
+            } else {
+                posts = if (App.isDemo && DemoPosts.items.isNotEmpty()) {
+                    val demoIds = DemoPosts.items.mapTo(HashSet()) { it.id }
+                    DemoPosts.items.toList() + r.filter { !demoIds.contains(it.id) }
+                } else r
                 morePosts = r.size >= POSTS_PAGE
                 failed = false
             }
@@ -291,7 +316,7 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                     )
                 }
             }
-            HeaderIconBtn(Icons.Filled.Add, "منشور جديد", "posts_create_button") {
+            HeaderIconBtn(Icons.Filled.ArrowUpward, "منشور جديد", "posts_create_button") {
                 if (App.loggedIn) {
                     autoPickPhoto = false
                     composing = true
@@ -487,15 +512,96 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                     PostSkeletonItem(FeedSeparatorColor)
                 }
                 visiblePosts.isEmpty() -> item(key = "empty") {
+                    val cardShape = RoundedCornerShape(22.dp)
+                    val pCol = MaterialTheme.colorScheme.primary
+                    val sCol = MaterialTheme.colorScheme.secondary
                     Column(
-                        Modifier.fillMaxWidth().background(surf).padding(36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .clip(cardShape)
+                            .background(surf)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        pCol.copy(alpha = if (Pal.isDark) 0.12f else 0.07f),
+                                        Color.Transparent,
+                                        sCol.copy(alpha = if (Pal.isDark) 0.10f else 0.06f)
+                                    )
+                                )
+                            )
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(listOf(pCol.copy(alpha = 0.36f), sCol.copy(alpha = 0.32f))),
+                                cardShape
+                            )
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Box(
+                            Modifier
+                                .size(60.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(pCol, sCol))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (searchQuery.isNotBlank()) Icons.Filled.SearchOff else Icons.Filled.Forum,
+                                null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                         Text(
-                            if (searchQuery.isNotBlank()) "لا توجد نتائج مطابقة للبحث" else "لا توجد منشورات بعد. كن أول من ينشر!",
-                            color = muted,
-                            fontFamily = Cairo
+                            if (searchQuery.isNotBlank()) "لا توجد نتائج مطابقة للبحث" else "ساحة المنشورات بانتظارك",
+                            color = Ink,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = Cairo,
+                            textAlign = TextAlign.Center
                         )
+                        Text(
+                            if (searchQuery.isNotBlank()) "جرّب كلمات أخرى أو تصفح كل المنشورات" else "شارك فكرة، صورة، أو سؤالاً مع مجتمع موج البرق الآن",
+                            color = muted,
+                            fontSize = 13.sp,
+                            fontFamily = Tajawal,
+                            textAlign = TextAlign.Center
+                        )
+                        Box(
+                            Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Brush.horizontalGradient(listOf(pCol, sCol)))
+                                .clickable {
+                                    if (searchQuery.isNotBlank()) {
+                                        searchQuery = ""
+                                    } else if (App.loggedIn) {
+                                        autoPickPhoto = false
+                                        composing = true
+                                    } else {
+                                        onNeedLogin()
+                                    }
+                                }
+                                .padding(horizontal = 22.dp, vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(
+                                    if (searchQuery.isNotBlank()) Icons.Filled.Close else Icons.Filled.ArrowUpward,
+                                    null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    if (searchQuery.isNotBlank()) "مسح البحث" else "انشر الآن",
+                                    color = Color.White,
+                                    fontFamily = Cairo,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
                     }
                 }
                 else -> items(visiblePosts, key = { it.id }) { p ->
@@ -536,6 +642,17 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                                 posts = posts?.map { x ->
                                     if (x.id == p.id) x.copy(liked = nextLiked, likes = (x.likes + if (nextLiked) 1 else -1).coerceAtLeast(0))
                                     else x
+                                }
+                                if (App.isDemo) {
+                                    if (nextLiked) DemoPosts.likedIds[p.id] = true else DemoPosts.likedIds.remove(p.id)
+                                    val di = DemoPosts.items.indexOfFirst { it.id == p.id }
+                                    if (di >= 0) {
+                                        DemoPosts.items[di] = DemoPosts.items[di].copy(
+                                            liked = nextLiked,
+                                            likes = (DemoPosts.items[di].likes + if (nextLiked) 1 else -1).coerceAtLeast(0)
+                                        )
+                                    }
+                                    return@launch
                                 }
                                 if (p.liked) api("DELETE", "/rest/v1/post_likes?user_id=eq.$u&post_id=eq.${p.id}")
                                 else api("POST", "/rest/v1/post_likes", JSONObject().put("user_id", u).put("post_id", p.id).toString())
@@ -677,6 +794,33 @@ fun PostsScreen(onNeedLogin: () -> Unit, onSuggestions: () -> Unit = {}) {
                         onClick = {
                             busy = true
                             scope.launch {
+                                if (App.isDemo) {
+                                    val newPost = Post(
+                                        id = "demo_post_${System.currentTimeMillis()}",
+                                        userId = App.userId ?: App.DEMO_USER_ID,
+                                        text = text.trim(),
+                                        mediaType = if (img != null) "image" else "none",
+                                        mediaUrl = img?.toString(),
+                                        thumbUrl = null,
+                                        videoId = null,
+                                        author = App.name.ifBlank { "حساب تجريبي" },
+                                        avatar = App.avatar,
+                                        verified = false,
+                                        likes = 0,
+                                        liked = false,
+                                        comments = 0,
+                                        pinned = false,
+                                        at = "الآن",
+                                        ts = Instant.now().toString()
+                                    )
+                                    DemoPosts.items.add(0, newPost)
+                                    busy = false
+                                    composing = false
+                                    postPublishedNotice = true
+                                    android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
+                                    refresh()
+                                    return@launch
+                                }
                                 val url = img?.let { uploadImage(ctx, it) }
                                 val b = JSONObject().put("user_id", App.userId).put("content", text.trim())
                                 if (url != null) b.put("media_url", url).put("media_type", "image")
@@ -1072,6 +1216,11 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
 
     suspend fun load() {
         failed = false
+        if (post.id.startsWith("demo_post_")) {
+            list = DemoPosts.comments[post.id].orEmpty()
+            moreC = false
+            return
+        }
         val (c, t) = api(
             "GET",
             "/rest/v1/post_comments?post_id=eq.${post.id}&is_deleted=eq.false&select=id,user_id,content,created_at,profiles!post_comments_user_id_fkey(full_name,avatar_url,verified)&order=created_at.desc,id.desc&limit=${Feed.COMMENTS_PAGE}"
@@ -1079,7 +1228,7 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
         if (c == 200) {
             try {
                 val a = JSONArray(t)
-                list = (0 until a.length()).map {
+                val remote = (0 until a.length()).map {
                     val o = a.getJSONObject(it)
                     val pr = o.optJSONObject("profiles")
                     Comment(
@@ -1093,12 +1242,13 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
                         ts = o.optString("created_at")
                     )
                 }
-                moreC = list!!.size >= Feed.COMMENTS_PAGE
+                list = if (App.isDemo) DemoPosts.comments[post.id].orEmpty() + remote else remote
+                moreC = remote.size >= Feed.COMMENTS_PAGE
             } catch (_: Exception) {
-                failed = true
+                if (App.isDemo) list = DemoPosts.comments[post.id].orEmpty() else failed = true
             }
         } else {
-            failed = true
+            if (App.isDemo) list = DemoPosts.comments[post.id].orEmpty() else failed = true
         }
     }
 
@@ -1109,6 +1259,26 @@ private fun PostCommentsSheet(post: Post, onNeedLogin: () -> Unit, onClose: () -
         if (t.isBlank() || sending) return
         sending = true
         scope.launch {
+            if (App.isDemo || post.id.startsWith("demo_post_")) {
+                val entry = Comment(
+                    id = "demo_pc_${System.currentTimeMillis()}",
+                    text = t,
+                    author = App.name.ifBlank { "حساب تجريبي" },
+                    avatar = App.avatar,
+                    at = "الآن",
+                    verified = false,
+                    userId = App.userId ?: App.DEMO_USER_ID,
+                    ts = Instant.now().toString()
+                )
+                DemoPosts.comments[post.id] = listOf(entry) + DemoPosts.comments[post.id].orEmpty()
+                val di = DemoPosts.items.indexOfFirst { it.id == post.id }
+                if (di >= 0) DemoPosts.items[di] = DemoPosts.items[di].copy(comments = DemoPosts.items[di].comments + 1)
+                text = ""
+                CommentCelebration.trigger(t)
+                load()
+                sending = false
+                return@launch
+            }
             val (c, _) = api(
                 "POST",
                 "/rest/v1/post_comments",
