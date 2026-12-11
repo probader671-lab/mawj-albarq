@@ -91,8 +91,17 @@ private fun isH264(ctx: Context, uri: Uri): Boolean = try {
     } finally { ex.release() }
 } catch (_: Exception) { false }
 
-/** No client-side compression: copy the original file as-is. Compression/transcoding is handled server-side. */
+/** Prefer original H.264 when possible; otherwise compress on-device. If compression fails, fall back to the original file so upload can continue. */
 suspend fun prepareFile(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean {
+    val same = withContext(Dispatchers.IO) {
+        if (!isH264(ctx, uri)) false else try {
+            ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } } != null && out.length() > 0
+        } catch (_: Exception) { runCatching { out.delete() }; false }
+    }
+    if (same) return true
+    val compressed = compress(ctx, uri, out, meta)
+    if (compressed) return true
+    // Compression failed: continue with original file instead of failing the upload.
     return withContext(Dispatchers.IO) {
         try {
             out.delete()
@@ -506,12 +515,13 @@ object UploadJobs {
             r = uploadCloudinary(out) { p -> setUp(p); status = "???? ??? ???????... $pct%" }
 
         }
-        val iaThumb = if (iaId != null || vcdnId != null) uploadThumb(out) else null
+        val noCloudinary = VcdnMode.on || iaId != null || vcdnId != null
+        val iaThumb = if (!noCloudinary) null else null
         val keepForDeep = r != null && verdict == Verdict.ALLOW
         if (!keepForDeep) out.delete()
-        if (r == null) { status = ""; fail(ctx, lastVcdnErr ?: "فشل الرفع، تحقق من الاتصال"); return }
+        if (r == null) { status = ""; fail(ctx, lastVcdnErr ?: "??? ?????? ???? ?? ???????"); return }
         stage = UploadStage.PUBLISHING
-        status = "المرحلة ٥ من ٥"
+        status = "???? ??? ???????..."
         val pid = vcdnId ?: iaId ?: r.getString("public_id")
         val w = r.optInt("width"); val h = r.optInt("height")
         val labels = LinkedHashSet<String>()
@@ -521,7 +531,7 @@ object UploadJobs {
         if (mod.musicMax >= cfg.musicWindowP) labels += "music"
         val body = JSONObject().put("user_id", App.userId).put("title", title.trim().take(120)).put("description", desc.take(300))
             .put("video_url", if (vcdnId != null) "https://embed.vcdn.me/api/bff/playback/$vcdnId" else if (iaId != null) "https://archive.org/download/$iaId/video.mp4" else r.getString("secure_url"))
-            .put("thumbnail_url", if (vcdnId != null) iaThumb else if (iaId != null) (iaThumb ?: "https://archive.org/services/img/$iaId") else "https://res.cloudinary.com/${Cfg.CLOUD}/video/upload/so_0/$pid.jpg")
+            .put("thumbnail_url", if (iaId != null) "https://archive.org/services/img/$iaId" else if (vcdnId != null) JSONObject.NULL else "https://res.cloudinary.com/${Cfg.CLOUD}/video/upload/so_0/$pid.jpg")
             .put("storage_type", if (vcdnId != null) "vcdn" else if (iaId != null) "archive" else "cloudinary").put("media_public_id", pid).put("mime_type", "video/mp4")
             .put("size_bytes", r.optLong("bytes")).put("duration", Math.round(r.optDouble("duration", 0.0)).toInt())
             .put("width", w).put("height", h).put("is_vertical", h > w).put("is_short", r.optDouble("duration", 0.0) <= 90.0)
