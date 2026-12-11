@@ -91,17 +91,8 @@ private fun isH264(ctx: Context, uri: Uri): Boolean = try {
     } finally { ex.release() }
 } catch (_: Exception) { false }
 
-/** Original file when it is H.264, otherwise a re-encode (only for formats that do not play everywhere, such as HEVC). */
+/** No client-side compression: copy the original file as-is. Compression/transcoding is handled server-side. */
 suspend fun prepareFile(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean {
-    val same = withContext(Dispatchers.IO) {
-        if (!isH264(ctx, uri)) false else try {
-            ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } } != null && out.length() > 0
-        } catch (_: Exception) { runCatching { out.delete() }; false }
-    }
-    if (same) return true
-    val compressed = compress(ctx, uri, out, meta)
-    if (compressed) return true
-    // Last resort: upload the original file as-is (better than failing the whole upload).
     return withContext(Dispatchers.IO) {
         try {
             out.delete()
