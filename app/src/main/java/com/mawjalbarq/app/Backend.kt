@@ -463,6 +463,21 @@ object Feed {
         return runCatching { parse(t).second.firstOrNull() }.getOrNull()
     }
 
+    /**
+     * Quran-flagged videos only, read-only: same fields, same ready/not-deleted rules and same Test Mode filter as the feed.
+     * Returns null when the request or the parsing fails, so the page can show a retry instead of an empty list.
+     */
+    suspend fun fetchQuranVideos(limit: Int = 60): List<Video>? {
+        val path = "/rest/v1/videos?select=id,user_id,width,height,duration,views,created_at,title,description,video_url,thumbnail_url,likes,comments_count,is_quran,music_score,captions,profiles!videos_user_id_fkey(full_name,avatar_url,verified,followers_count)&status=eq.ready&deleted=eq.false&is_quran=eq.true" + VcdnMode.filter() + "&order=created_at.desc,id.desc&limit=$limit"
+        val (c, t) = api("GET", path)
+        if (c != 200) return null
+        return try {
+            withContext(Dispatchers.Default) { parse(t).second }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     suspend fun load() {
         if (loading) return
         loading = true; error = false

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,6 +36,7 @@ fun ProfileScreen(prefs: ThemePrefs, onOpenFeed: () -> Unit = {}, onSuggestions:
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp).padding(top = 12.dp).padding(bottom = 100.dp)) {
         var settings by remember { mutableStateOf(false) }
+        var quranOpen by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("حسابي", color = Ink, fontSize = 24.sp, fontFamily = Cairo, modifier = Modifier.weight(1f))
             IconButton(onClick = { settings = true }) { Icon(Icons.Filled.Settings, "الإعدادات", tint = Ink) }
@@ -121,6 +123,22 @@ fun ProfileScreen(prefs: ThemePrefs, onOpenFeed: () -> Unit = {}, onSuggestions:
                 onClick = { OnboardingGuide.fullGuideOpen = true }
             )
         }
+        CompactProfileAction(
+            label = "تلاوة من القرآن",
+            icon = Icons.Filled.PlayCircle,
+            bg = MaterialTheme.colorScheme.primary.copy(alpha = if (Pal.isDark) 0.14f else 0.10f),
+            border = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
+            iconTint = MaterialTheme.colorScheme.primary,
+            textColor = Ink,
+            testTagName = "profile_quran_button",
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).padding(top = 7.dp),
+            onClick = { quranOpen = true }
+        )
+        if (quranOpen) QuranPage(onClose = { quranOpen = false }, onPlay = { v ->
+            quranOpen = false
+            Feed.minimizedVideo = null
+            Feed.activeVideo = v
+        })
     }
 }
 
