@@ -96,9 +96,18 @@ suspend fun prepareFile(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean 
     val same = withContext(Dispatchers.IO) {
         if (!isH264(ctx, uri)) false else try {
             ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } } != null && out.length() > 0
-        } catch (_: Exception) { out.delete(); false }
+        } catch (_: Exception) { runCatching { out.delete() }; false }
     }
-    return same || compress(ctx, uri, out, meta)
+    if (same) return true
+    val compressed = compress(ctx, uri, out, meta)
+    if (compressed) return true
+    // Last resort: upload the original file as-is (better than failing the whole upload).
+    return withContext(Dispatchers.IO) {
+        try {
+            out.delete()
+            ctx.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { o -> i.copyTo(o, 256 * 1024) } } != null && out.length() > 0
+        } catch (_: Exception) { runCatching { out.delete() }; false }
+    }
 }
 
 suspend fun compress(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean = suspendCancellableCoroutine { cont ->
@@ -119,12 +128,12 @@ suspend fun compress(ctx: Context, uri: Uri, out: File, meta: Meta): Boolean = s
             val t = Transformer.Builder(ctx).setVideoMimeType(MimeTypes.VIDEO_H264).setEncoderFactory(enc)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) { if (cont.isActive) cont.resume(true) }
-                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { if (cont.isActive) cont.resume(false) }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) { runCatching { out.delete() }; if (cont.isActive) cont.resume(false) }
                 }).build()
             out.delete()
             t.start(item, out.absolutePath)
-            cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { t.cancel() } }
-        } catch (e: Exception) { if (cont.isActive) cont.resume(false) }
+            cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { runCatching { t.cancel() }; runCatching { out.delete() } } }
+        } catch (e: Exception) { runCatching { out.delete() }; if (cont.isActive) cont.resume(false) }
     }
 }
 
