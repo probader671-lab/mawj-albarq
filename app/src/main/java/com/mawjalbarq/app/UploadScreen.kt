@@ -490,20 +490,20 @@ object UploadJobs {
         var r: JSONObject? = null
         var iaId: String? = null
         stage = UploadStage.UPLOADING
-        status = "المرحلة ٤ من ٥"
+        status = "???? ??? ???????..."
         var vcdnId: String? = null
-        if (VcdnMode.on) {
+        if (allowPublicArchive) {
             val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "المقطع قصير جداً، اختر مقطعاً أطول", false); return }
-            if (out.length() > 700L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "حجم الفيديو أكبر من المسموح"); return }
-            vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
-            if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
-        } else if (allowPublicArchive) {
-            val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
-            iaId = uploadArchive(out, title) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
+            iaId = uploadArchive(out, title) { p -> setUp(p); status = "???? ????? ??? Internet Archive... $pct%" }
             if (iaId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
+        } else if (VcdnMode.on) {
+            val om = withContext(Dispatchers.IO) { readMeta(ctx, Uri.fromFile(out)) }
+            if (om.durMs in 1 until 6_000L) { out.delete(); status = ""; fail(ctx, "????? VCDN ??? ?? ???? 6 ????? ?? ????", false); return }
+            if (out.length() > 700L * 1024 * 1024) { out.delete(); status = ""; fail(ctx, "??? ??????? ???? ?? ?? VCDN"); return }
+            vcdnId = uploadVcdn(out, title) { p -> setUp(p); status = "???? ????? ??? VCDN... $pct%" }
+            if (vcdnId != null) r = JSONObject().put("width", om.w).put("height", om.h).put("duration", om.durMs / 1000.0).put("bytes", out.length())
         } else {
-            r = uploadCloudinary(out) { p -> setUp(p); status = "المرحلة ٤ من ٥... $pct%" }
+            r = uploadCloudinary(out) { p -> setUp(p); status = "???? ??? ???????... $pct%" }
 
         }
         val iaThumb = if (iaId != null || vcdnId != null) uploadThumb(out) else null
@@ -636,6 +636,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
     var askArchive by remember { mutableStateOf(false) }
     var askTestHost by remember(uri) { mutableStateOf(false) }
     var archiveApprovedUri by remember { mutableStateOf<Uri?>(null) }
+    var forceArchive by remember(uri) { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
         if (it != null) {
             uri = it
@@ -961,35 +962,41 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { askArchive = false }) { Text("إلغاء", fontFamily = Cairo) } }
         )
         val go: () -> Unit = {
-            if (App.isDemo) {
-                status = "رفع الفيديو للخادم يتطلب تسجيل الدخول بحساب حقيقي"
-                android.widget.Toast.makeText(ctx, "رفع الفيديو للخادم يتطلب حساباً حقيقياً", android.widget.Toast.LENGTH_LONG).show()
+            if (App.isDemo && !forceArchive) {
+                status = "??? ???????: ????? ????? ??? Internet Archive ?? ???? ?????????."
+                android.widget.Toast.makeText(ctx, "?? ??? ??????? ???? Internet Archive ?????", android.widget.Toast.LENGTH_LONG).show()
             } else {
                 val src = checkNotNull(uri); val tTitle = title.trim(); val tDesc = desc.trim(); busy = true
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 scope.launch {
                     try {
-                        status = "جارٍ التحقق من الفيديو..."
+                        status = "???? ????? ???????..."
                         val meta = withContext(Dispatchers.IO) { readMeta(ctx, src) }
-                        val needsArchive = !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MAX_CLOUDINARY)
+                        val needsArchive = !forceArchive && !VcdnMode.on && (meta.durMs > IA_MIN_MS || withContext(Dispatchers.IO) { srcSize(ctx, src) } > IA_MAX_CLOUDINARY)
                         if (needsArchive && archiveApprovedUri != src) { busy = false; status = ""; askArchive = true; return@launch }
-                        val allowPublicArchive = needsArchive && archiveApprovedUri == src
+                        val allowPublicArchive = forceArchive || (needsArchive && archiveApprovedUri == src)
                         archiveApprovedUri = null
                         UploadJobs.start(ctx.applicationContext, src, tTitle, tDesc, meta, allowPublicArchive) { Feed.load(); onDone() }
-                        title = ""; desc = ""; uri = null
-                        status = "تم النشر في الخلفية! جارٍ تجهيز ورفع المقطع..."
-                        android.widget.Toast.makeText(ctx, "تم النشر", android.widget.Toast.LENGTH_SHORT).show()
-                    } catch (e: Exception) { status = "حدث خطأ غير متوقع" }
+                        title = ""; desc = ""; uri = null; forceArchive = false
+                        status = "??? ????? ?? ???????..."
+                        android.widget.Toast.makeText(ctx, "??? ??? ???????", android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) { status = "????? ??? ?????" }
                     busy = false
                 }
             }
         }
         LaunchedEffect(archiveApprovedUri) { if (archiveApprovedUri != null && archiveApprovedUri == uri && !busy) go() }
-        if (VcdnMode.on && askTestHost && uri != null) TestUploadHostPicker(
+        if ((VcdnMode.on || App.isDemo) && askTestHost && uri != null) TestUploadHostPicker(
             onDismiss = { askTestHost = false },
             onVcdn = {
                 askTestHost = false
-                if (VcdnMode.on && !busy && uri != null) go()
+                forceArchive = false
+                if (!busy && uri != null) go()
+            },
+            onArchive = {
+                askTestHost = false
+                forceArchive = true
+                if (!busy && uri != null) go()
             }
         )
 
@@ -999,7 +1006,7 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
             shape = RoundedCornerShape(16.dp),
             onClick = {
                 archiveApprovedUri = null
-                if (VcdnMode.on) askTestHost = true else go()
+                if (VcdnMode.on || App.isDemo) askTestHost = true else go()
             }
         ) {
             Icon(Icons.Filled.CloudUpload, null, modifier = Modifier.size(20.dp))
@@ -1010,20 +1017,22 @@ fun UploadScreen(onNeedLogin: () -> Unit, onDone: () -> Unit) {
 }
 
 private enum class TestUploadHost(val label: String, val detail: String, val selectable: Boolean = false) {
-    VCDN("VCDN", "متاح · قد يعمل رابط التشغيل خارج التطبيق", true),
-    ARCHIVE("Internet Archive", "غير متاح · جارٍ تأمين الرفع"),
-    IMGBASKET("ImgBasket", "غير متاح · لا توجد طريقة رفع رسمية من داخل التطبيق"),
-    REELM("Reelm", "غير متاح · خيار تجريبي برصيد تخزين محدود")
+    VCDN("VCDN", "?????? ????????? ???? ??????? (vcdn.me)", true),
+    ARCHIVE("Internet Archive", "??? ??? ??? archive.org (????? ??????? ???????/???????)", true),
+    IMGBASKET("ImgBasket", "??? ???? ?????? (?? ???? ??? ????? ?????)"),
+    REELM("Reelm", "??? ???? ?????? (?? ???? ????? ??? ?????)")
 }
 
 @Composable
-private fun TestUploadHostPicker(onDismiss: () -> Unit, onVcdn: () -> Unit) {
+private fun TestUploadHostPicker(onDismiss: () -> Unit, onVcdn: () -> Unit, onArchive: () -> Unit) {
     var selected by remember { mutableStateOf<TestUploadHost?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("اختر الاستضافة", fontFamily = Cairo) },
+        title = { Text("???? ??? ?????", fontFamily = Cairo) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("?? ??? ??????? ????? ?????? Internet Archive ????? ????? ????? (???????? ?????? ?? Supabase).", fontFamily = Tajawal, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
                 for (host in TestUploadHost.entries) {
                     val checked = selected == host
                     Row(
@@ -1044,11 +1053,17 @@ private fun TestUploadHostPicker(onDismiss: () -> Unit, onVcdn: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(enabled = selected == TestUploadHost.VCDN, onClick = onVcdn) {
-                Text("رفع على VCDN", fontFamily = Cairo)
+            TextButton(enabled = selected == TestUploadHost.VCDN || selected == TestUploadHost.ARCHIVE, onClick = {
+                when (selected) {
+                    TestUploadHost.VCDN -> onVcdn()
+                    TestUploadHost.ARCHIVE -> onArchive()
+                    else -> {}
+                }
+            }) {
+                Text(if (selected == TestUploadHost.ARCHIVE) "??? ??? Internet Archive" else "??? ??? VCDN", fontFamily = Cairo)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء", fontFamily = Cairo) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("?????", fontFamily = Cairo) } }
     )
 }
 
