@@ -1,0 +1,47 @@
+name: Publish mushaf PDFs
+
+# Manual only. Downloads the three printed-mushaf PDFs, verifies their SHA-256,
+# and publishes them as assets on the mushaf-pdf-v1 release so the app can fetch
+# them from GitHub instead of the slow archive.org node.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the three PDFs
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for colour in blue green brown; do
+            echo "downloading $colour"
+            curl -fL --retry 6 --retry-delay 15 --retry-all-errors \
+              -o "out/mushaf-$colour.pdf" \
+              "https://archive.org/download/mawj-mushaf-pdf/mushaf-$colour.pdf"
+          done
+          ls -l out
+
+      - name: Verify SHA-256
+        run: |
+          set -euo pipefail
+          cd out
+          echo "dad71cd13e16eb5f92f1ebaa5b78c6fae7cc5b560eef3fc4fbd5af28a7a818e2  mushaf-blue.pdf"  | sha256sum -c -
+          echo "82cb9d8b4b294fcb72089036dcde97fe24492e6a52dcff41331b069cdc61dc3a  mushaf-green.pdf" | sha256sum -c -
+          echo "a138888ba3eb6815cd78712d8fb900d0cc90bad31e8f1231abf6f23493d96ea7  mushaf-brown.pdf" | sha256sum -c -
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create mushaf-pdf-v1 \
+            out/mushaf-blue.pdf out/mushaf-green.pdf out/mushaf-brown.pdf \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "مصاحف المدينة المطبوعة — PDF" \
+            --notes "صفحات مصحف المدينة النبوية المطبوعة بثلاث نسخ ملوّنة (أزرق، أخضر، بني)، ٦٠٤ صفحات لكل نسخة، وصفحة PDF رقم N هي الصفحة المطبوعة رقم N. المصدر: نسخ مصحف المدينة المطبوعة الصادرة عن مجمع الملك فهد لطباعة المصحف الشريف. الصفحات مضمّنة كما هي دون إعادة ضغط. ملفات كبيرة (١٠٣ إلى ١٦١ ميجابايت) لأنها صور الصفحات الأصلية." \
+            --latest=false
